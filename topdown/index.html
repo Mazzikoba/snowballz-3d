@@ -1787,8 +1787,17 @@
     const titleSplash = document.getElementById('title-splash');
     const startModal = document.getElementById('start-modal');
 
-    titleSplash.addEventListener('pointerdown', (e) => {
+    // 같은 터치의 뒤이은 click 이 열린 설정 화면 버튼을 누르지 않도록:
+    // click 으로 열고, 연 직후 잠깐은 설정 화면 클릭을 무시
+    let lobbyOpenedAt = 0;
+    startModal.addEventListener('click', (e) => {
+      if (performance.now() - lobbyOpenedAt < 450) { e.stopPropagation(); e.preventDefault(); }
+    }, true);
+    titleSplash.addEventListener('click', (e) => {
+      if (titleSplash.classList.contains('fade-out')) return;
       e.stopPropagation();
+      e.preventDefault();
+      lobbyOpenedAt = performance.now();
       sfx.init();
       sfx.playStartChime();
       titleSplash.classList.add('fade-out');
