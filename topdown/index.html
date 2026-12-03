@@ -1811,6 +1811,8 @@
       maxAmmo: 1,       // 단발 보유 (최대 1개)
       packDuration: 0.5, // 눈 뭉치기(재장전) 소요 시간 (v9 0.75초 → 0.5초)
       botPackDuration: 1.0, // AI 눈 뭉치기 시간 (탑다운 v5)
+      dodgeCooldown: 1.4,   // 회피 쿨타임(초)
+      botDodgeCooldownMul: 2, // AI 회피 쿨타임 = 사람의 2배 (탑다운 v7)
       minRange: 4.5,
       maxRange: 18.0,   // 탑다운: 화면 안에서 보이는 거리로 (3D 버전 25)
       // [난이도/조작 튜닝]
@@ -2340,7 +2342,6 @@
       { id: 'ria', name: '리아', img: CHAR_IMG.ria, desc: '주황 포니테일을 휘날리는 활발한 아이' },
       { id: 'deunhae', name: '든해', img: CHAR_IMG.deunhae, desc: '양갈래 머리에 노란 원피스, 햇살 같은 미소' },
       { id: 'rayul', name: '라율', img: CHAR_IMG.rayul, desc: '꽃 핀 포니테일과 민트색 티셔츠가 잘 어울려요' },
-      { id: 'kid', name: '눈꼬마', img: null, desc: '털모자와 목도리로 꽁꽁 싸맨 꼬마' }, // 코드로 그린 임시 그림
     ];
     const CHAR_IDS = CHARACTERS.map((c) => c.id);
     function getCharDef(id) {
@@ -2948,7 +2949,7 @@
           } else if (data.type === 'START_MATCH') {
             state.mode = data.mode;
             net.slots = data.slots;
-            if (Array.isArray(data.picks)) state.picks = data.picks.map((id) => (CHAR_IDS.includes(id) ? id : 'kid'));
+            if (Array.isArray(data.picks)) state.picks = data.picks.map((id) => (CHAR_IDS.includes(id) ? id : CHAR_IDS[0]));
             startGame(true);
           } else if (data.type === 'STATE') {
             applyHostSnapshot(data);
@@ -3324,7 +3325,7 @@
     function triggerDodge(char, dir = 1, wx = 0, wz = 0) {
       if (!char || char.frozenTimer > 0 || char.dodgeCooldown > 0) return false;
       char.dodgeTimer = 0.36;
-      char.dodgeCooldown = 1.4;
+      char.dodgeCooldown = char.isHuman ? PARK.dodgeCooldown : PARK.dodgeCooldown * PARK.botDodgeCooldownMul;
       char.dodgeDir = dir;
       char.invulnTimer = Math.max(char.invulnTimer, 0.42);
       char.isPacking = false;
@@ -5304,7 +5305,7 @@
         const j = Math.floor(Math.random() * (i + 1));
         [pool[i], pool[j]] = [pool[j], pool[i]];
       }
-      for (let i = 0; i < 4; i++) if (!picks[i]) picks[i] = pool.shift() || 'kid';
+      for (let i = 0; i < 4; i++) if (!picks[i]) picks[i] = pool.shift() || CHAR_IDS[Math.floor(Math.random() * CHAR_IDS.length)];
       state.picks = picks;
     }
 
