@@ -1828,8 +1828,8 @@
     const sfx = new SoundFX();
 
     // ── 배경음악: 로비(bgm_lobby.mp3) / 경기(bgm.mp3 = Pixabay "Christmas Tune" by twisterium) ──
-    //   둘 다 반복, 기본 볼륨의 70%, 화면 전환 때 서로 크로스페이드
-    const BGM_VOLUME = 0.7;
+    //   둘 다 반복, 화면 전환 때 서로 크로스페이드. 효과음이 잘 들리도록 낮게 + 중요한 효과음 때 잠깐 더 줄임(덕킹)
+    const BGM_VOLUMES = { lobby: 0.5, match: 0.35 };
     const BGM_FILES = { lobby: 'bgm_lobby.mp3', match: 'bgm.mp3' };
     const bgm = {
       tracks: {},
@@ -1849,12 +1849,34 @@
             t.gain = sfx.ctx.createGain();
             t.gain.gain.value = 0;
             src.connect(t.gain);
-            t.gain.connect(sfx.ctx.destination);
+            t.gain.connect(this.duckNode());
             el.volume = 1;
           } else el.volume = 0;
         } catch (e) { t.gain = null; el.volume = 0; }
         this.tracks[name] = t;
         return t;
+      },
+      duckNode() {
+        if (!this.duckGain) {
+          this.duckGain = sfx.ctx.createGain();
+          this.duckGain.gain.value = 1;
+          this.duckGain.connect(sfx.ctx.destination);
+        }
+        return this.duckGain;
+      },
+      // 중요한 효과음 순간에 음악을 amount 만큼 잠깐 줄였다가 부드럽게 복귀
+      duck(amount = 0.4, hold = 0.3, release = 0.35) {
+        const ctx = sfx.ctx;
+        if (!this.duckGain || !ctx) return;
+        const g = this.duckGain.gain;
+        const now = ctx.currentTime;
+        const target = Math.max(0, 1 - amount);
+        g.cancelScheduledValues(now);
+        g.setValueAtTime(g.value, now);
+        g.linearRampToValueAtTime(Math.min(g.value, target), now + 0.04);
+        g.setValueAtTime(Math.min(g.value, target), now + 0.04 + hold);
+        g.linearRampToValueAtTime(1, now + 0.04 + hold + release);
+        this.duckUntil = now + 0.04 + hold;
       },
       level(t, v, sec) {
         const ctx = sfx.ctx;
@@ -1882,7 +1904,7 @@
         t.active = true;
         const p = t.el.play();
         if (p && p.catch) p.catch(() => { t.active = false; });
-        this.level(t, BGM_VOLUME, sec);
+        this.level(t, BGM_VOLUMES[name] || 0.4, sec);
       },
       fadeOut(name, sec) {
         const t = this.tracks[name];
@@ -3690,6 +3712,7 @@
       state.slowmoT = 0;
       state.slowmoCd = 6;
       sfx.playSlowmo();
+      bgm.duck(0.6, 0.6, 0.5);
       vibrate(20);
     }
 
@@ -3769,6 +3792,7 @@
       char.ghostTimer = 0;
       if (char.isPlayer) {
         sfx.playDodge();
+        bgm.duck(0.25, 0.15);
         state.cameraShake = Math.max(state.cameraShake, 0.1);
       }
       return true;
@@ -3960,6 +3984,8 @@
         const hz = victim.z - attacker.z;
         const hl = Math.hypot(hx, hz) || 1;
         const power = (frozen ? 1.7 : 1.15) * (charged ? 1.25 : 1);
+        const mine = victim.isPlayer || attacker.isPlayer;
+        bgm.duck(mine ? (frozen ? 0.55 : 0.4) : 0.2, mine ? (frozen ? 0.45 : 0.3) : 0.15);
         spawnHitSplash(victim.x + (hx / hl) * 0.35, 1.35 + (victim.y || 0), victim.z + (hz / hl) * 0.35, hx, hz, power, frozen ? 0x67e8f9 : 0xe0f2fe);
         // 보는 사람 누구나 느끼도록 가까운 피격은 화면도 살짝 흔들림
         const me = getMyChar && getMyChar();
