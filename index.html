@@ -584,6 +584,81 @@
       color: #ffffff;
     }
 
+    /* PC 모드: 가상 스틱 숨김, 버튼에 키 표시, 조작 안내 */
+    .key-badge {
+      display: none;
+      position: absolute;
+      top: -6px;
+      right: -6px;
+      background: #1e293b;
+      color: #fff;
+      font-style: normal;
+      font-size: 9px;
+      font-weight: 900;
+      padding: 1px 5px;
+      border-radius: 6px;
+      border: 1.5px solid #fff;
+      pointer-events: none;
+    }
+
+    body.pc-mode .key-badge {
+      display: block;
+    }
+
+    body.pc-mode #left-stick-base {
+      display: none;
+    }
+
+    #pc-help {
+      display: none;
+      position: absolute;
+      left: 12px;
+      bottom: 12px;
+      z-index: 12;
+      background: rgba(15, 23, 42, 0.78);
+      color: #e2e8f0;
+      border: 2px solid rgba(255, 255, 255, 0.6);
+      border-radius: 12px;
+      padding: 8px 12px;
+      font-size: 11.5px;
+      font-weight: 700;
+      line-height: 1.55;
+      pointer-events: none;
+    }
+
+    #pc-help b {
+      color: #fde047;
+    }
+
+    body.pc-mode #pc-help {
+      display: block;
+    }
+
+    #pc-lock-hint {
+      display: none;
+      position: absolute;
+      left: 50%;
+      top: 58%;
+      transform: translateX(-50%);
+      z-index: 12;
+      background: rgba(15, 23, 42, 0.85);
+      color: #fef08a;
+      border: 2px solid #fff;
+      border-radius: 999px;
+      padding: 6px 16px;
+      font-size: 13px;
+      font-weight: 900;
+      pointer-events: none;
+    }
+
+    body.pc-mode.in-game:not(.pc-locked) #pc-lock-hint {
+      display: block;
+    }
+
+    #crouch-btn, #dodge-btn, #sprint-btn, #target-btn {
+      overflow: visible;
+    }
+
     /* 타겟 전환 버튼 */
     #target-btn {
       position: absolute;
@@ -1021,14 +1096,23 @@
         <div id="left-stick-knob"></div>
       </div>
 
-      <button id="crouch-btn" aria-label="앉기 엄폐">🛡️<span>숨기</span></button>
-      <button id="dodge-btn" aria-label="좌우 회피">⚡<span>회피</span></button>
-      <button id="sprint-btn" aria-label="달리기">💨<span>달리기</span></button>
-      <button id="target-btn" aria-label="타겟 전환">🔄<span>타겟</span></button>
+      <button id="crouch-btn" aria-label="앉기 엄폐">🛡️<span>숨기</span><i class="key-badge">C</i></button>
+      <button id="dodge-btn" aria-label="좌우 회피">⚡<span>회피</span><i class="key-badge">Q</i></button>
+      <button id="sprint-btn" aria-label="달리기">💨<span>달리기</span><i class="key-badge">Shift</i></button>
+      <button id="target-btn" aria-label="타겟 전환">🔄<span>타겟</span><i class="key-badge">E</i></button>
 
       <div id="main-action-base">
         <div id="main-action-knob">🎯<span>투척</span></div>
       </div>
+
+      <div id="pc-help">
+        <b>WASD</b> 이동 · <b>마우스</b> 시점<br />
+        <b>좌클릭</b> 투척 (길게 = 차지샷)<br />
+        탄 없을 때 <b>좌클릭/R 길게</b> 눈 뭉치기<br />
+        <b>Shift/Space</b> 달리기 → 한 번 더 점프<br />
+        <b>Q</b> 회피 · <b>C</b> 숨기 · <b>E/Tab</b> 타겟 · <b>Esc</b> 마우스 해제
+      </div>
+      <div id="pc-lock-hint">🖱️ 화면을 클릭하면 마우스 조작 시작</div>
     </div>
 
     <!-- 하단 중앙 상태 바 -->
@@ -1401,7 +1485,13 @@
       sprintSpeedMul: 1.6,    // 달리기 최고 속도 배율
       assistAngle: 0.26,      // 드래그 조준 보정 각도 범위 (약 15도)
       assistStrength: 0.45,   // 드래그 조준 보정 강도 (0~1)
-      humanHitBonus: 0.25,    // 사람이 던진 눈덩이 판정 반경 보너스(m) (기존 0.15)
+      humanHitBonus: 0.45,    // 사람이 던진 눈덩이 판정 반경 보너스(m) (v4 0.25 → v6 0.45)
+      humanHitMaxY: 2.6,      // 사람이 던진 눈덩이: 캐릭터 기준 이 높이까지 명중 인정 (기본 2.1)
+      botCoverMaxHitY: 0.95,  // 봇이 엄폐 중일 때 막아주는 높이 (사람은 coverMaxHitY)
+      homingTurnRate: 2.2,    // 사람이 던진 눈덩이의 약한 유도 회전 속도(rad/s)
+      homingPickRadius: 5.0,  // 조준 지점에서 이 거리 안의 적을 유도 대상으로 지정
+      jumpVel: 7.5,           // 점프 초기 수직 속도 (최고 높이 약 1.45m)
+      jumpBoost: 12.0,        // 점프 시 달리는 방향 최소 수평 속도
       flightScale: 0.85,      // 눈덩이 비행 시간 배율 (낮을수록 빨리 날아가 맞추기 쉬움)
       ownCoverClear: 2.2,     // 던진 직후 이 거리(m)까지는 엄폐물 충돌 무시 (내 앞 엄폐물 너머로 던지기)
       softLock: true,         // 눈덩이 보유 시 카메라가 가까운 적을 자동 추적
@@ -2260,6 +2350,7 @@
           showToast('방장과의 연결이 종료되었습니다.');
           if (state.running) {
             state.running = false;
+            document.body.classList.remove('in-game');
             startModal.classList.remove('hidden');
           }
           cleanupNetwork();
@@ -2499,6 +2590,9 @@
           dodgeDir: 1,
           sprintTimer: 0,
           sprintCooldown: 0,
+          y: 0,
+          vy: 0,
+          jumpUsed: false,
           kills: 0,
           streak: 0,
           streakTimer: 0,
@@ -2597,10 +2691,43 @@
       return true;
     }
 
+    function canJump(char) {
+      return char && char.frozenTimer <= 0 && char.sprintTimer > 0 && !char.jumpUsed && char.y <= 0.001;
+    }
+
+    function triggerJump(char) {
+      if (!canJump(char)) return false;
+      char.jumpUsed = true;
+      char.vy = PARK.jumpVel;
+      char.isPacking = false;
+      char.isCrouching = false;
+      // 달리는 방향으로 도약 (거의 멈춰 있으면 바라보는 방향)
+      let hx = char.vx;
+      let hz = char.vz;
+      let sp = Math.hypot(hx, hz);
+      if (sp < 1) {
+        hx = -Math.sin(char.yaw);
+        hz = -Math.cos(char.yaw);
+        sp = 1;
+      }
+      const ns = Math.max(Math.hypot(char.vx, char.vz), PARK.jumpBoost);
+      char.vx = (hx / sp) * ns;
+      char.vz = (hz / sp) * ns;
+      spawnSnowBurst3D(char.x, 0.2, char.z, 0xffffff, 8, 3.5);
+      if (char.isPlayer) {
+        sfx.playDodge();
+        showCalloutPopup('🦘 JUMP!', '#fde047');
+      }
+      return true;
+    }
+
+    // 달리기 버튼: 1회 = 달리기, 달리는 중 한 번 더 = 달리는 방향으로 점프
     function triggerSprint(char) {
+      if (canJump(char)) return triggerJump(char);
       if (!char || char.frozenTimer > 0 || char.sprintCooldown > 0) return false;
       char.sprintTimer = PARK.sprintDuration;
       char.sprintCooldown = PARK.sprintCooldown;
+      char.jumpUsed = false;
       char.isPacking = false;
       spawnSnowBurst3D(char.x, 0.3, char.z, 0xffffff, 6, 3.0);
       if (char.isPlayer) {
@@ -2657,7 +2784,23 @@
       ballMesh.position.set(shooter.x + dirX * 0.7, startY, shooter.z + dirZ * 0.7);
       ballMesh.castShadow = true;
 
+      // 사람이 던진 눈덩이: 조준 지점 근처의 적을 약하게 유도 (호스트/클라이언트 모두 같은 규칙으로 계산)
+      let homingTarget = null;
+      if (shooter.isHuman) {
+        let bestD = PARK.homingPickRadius;
+        for (const o of state.characters) {
+          if (o === shooter || o.frozenTimer > 0) continue;
+          if (state.mode === 'team' && o.team === shooter.team) continue;
+          const d = Math.hypot(o.x - targetVec.x, o.z - targetVec.z);
+          if (d < bestD) {
+            bestD = d;
+            homingTarget = o;
+          }
+        }
+      }
+
       state.snowballs.push({
+        homingTarget,
         owner: shooter,
         team: shooter.team,
         isCharged,
@@ -2694,7 +2837,8 @@
         if (state.mode === 'team' && hitChar.team === sb.team) return;
         if (hitChar.frozenTimer > 0 || hitChar.invulnTimer > 0) return;
 
-        if (hitChar.isCrouching && hitChar.nearCover && pos.y < PARK.coverMaxHitY) {
+        const coverY = hitChar.isHuman ? PARK.coverMaxHitY : PARK.botCoverMaxHitY;
+        if (hitChar.isCrouching && hitChar.nearCover && (hitChar.y || 0) <= 0.001 && pos.y < coverY) {
           spawnSnowBurst3D(pos.x, pos.y, pos.z, 0xbae6fd, 10, 4.0);
           return;
         }
@@ -2797,11 +2941,12 @@
       if (act.isTap) {
         const locked = state.softTarget || state.lockedTarget || findBestCrosshairTarget(player);
         if (locked) {
-          const pred = predictTargetPos(player, locked, true, false);
+          const pcCharged = Boolean(act.pc) && holdTime >= 0.45;
+          const pred = predictTargetPos(player, locked, !pcCharged, pcCharged);
           return {
             cancelled: false,
             isAuto: true,
-            isCharged: false,
+            isCharged: pcCharged,
             targetVec: new THREE.Vector3(pred.x, 0, pred.z),
           };
         }
@@ -2959,6 +3104,7 @@
           char.packProgress = Math.max(0, char.packProgress - dt * 1.4);
         }
 
+        const airborne = char.y > 0.001;
         const sprinting = char.sprintTimer > 0;
         const maxSpd = sprinting ? 7.6 * PARK.sprintSpeedMul : char.isPacking ? 3.2 : char.isCrouching ? 4.8 : 7.6;
         const accel = sprinting ? 70.0 : 46.0;
@@ -2973,7 +3119,13 @@
         const wishZ = fwdZ * moveForward + rgtZ * moveRight;
         const wishLen = Math.hypot(wishX, wishZ);
 
-        if (wishLen > 0.05) {
+        if (airborne) {
+          // 공중에서는 관성 유지 (약간의 공중 제어만)
+          if (wishLen > 0.05) {
+            char.vx += (wishX / wishLen) * 6 * dt;
+            char.vz += (wishZ / wishLen) * 6 * dt;
+          }
+        } else if (wishLen > 0.05) {
           char.vx += (wishX / wishLen) * accel * dt;
           char.vz += (wishZ / wishLen) * accel * dt;
 
@@ -2998,12 +3150,24 @@
       char.x += char.vx * dt;
       char.z += char.vz * dt;
 
+      // 점프 수직 이동
+      if (char.y > 0 || char.vy > 0) {
+        char.vy -= PARK.gravity * dt;
+        char.y += char.vy * dt;
+        if (char.y <= 0) {
+          char.y = 0;
+          char.vy = 0;
+          spawnSnowBurst3D(char.x, 0.15, char.z, 0xffffff, 6, 3.0);
+        }
+      }
+
       const limX = PARK.halfW - 1.1;
       const limZ = PARK.halfL - 1.1;
       char.x = Math.max(-limX, Math.min(limX, char.x));
       char.z = Math.max(-limZ, Math.min(limZ, char.z));
 
       state.obstacles.forEach((obs) => {
+        if (char.y > obs.height - 0.05) return; // 점프로 넘어가는 중
         if (obs.type === 'circle') {
           const dx = char.x - obs.x;
           const dz = char.z - obs.z;
@@ -3033,7 +3197,7 @@
       if (char.frozenTimer <= 0) {
         char.nearCover = checkNearCover(char.x, char.z);
         const isAimingNow = char.isPlayer && input.mainAction.active && input.mainAction.mode === 'THROW';
-        if (char.sprintTimer > 0) {
+        if (char.sprintTimer > 0 || char.y > 0.001) {
           char.isCrouching = false;
         } else if (manualCrouch || char.isPacking || (char.nearCover && !isAimingNow && Math.hypot(char.vx, char.vz) < 3.5)) {
           char.isCrouching = true;
@@ -3043,7 +3207,7 @@
       }
 
       const vis = char.visual;
-      vis.root.position.set(char.x, 0, char.z);
+      vis.root.position.set(char.x, char.y, char.z);
       vis.root.rotation.y = char.yaw;
 
       vis.handBall.visible = char.frozenTimer <= 0 && char.ammo > 0;
@@ -3276,7 +3440,8 @@
       const desired = Math.atan2(-(t.x - player.x), -(t.z - player.z));
       let d = desired - state.cameraYaw;
       d = Math.atan2(Math.sin(d), Math.cos(d));
-      const rate = input.leftStick.active ? 4.0 : 2.5;
+      const mvl = getMoveInput();
+      const rate = mvl.fwd !== 0 || mvl.rgt !== 0 ? 4.0 : 2.5;
       state.cameraYaw += d * Math.min(1, rate * dt);
     }
 
@@ -3318,8 +3483,9 @@
       state.characters.forEach((char) => {
         if (char.isPlayer) {
           char.yaw = state.cameraYaw;
-          const fwd = input.leftStick.active ? -input.leftStick.dy : 0;
-          const rgt = input.leftStick.active ? input.leftStick.dx : 0;
+          const mv = getMoveInput();
+          const fwd = mv.fwd;
+          const rgt = mv.rgt;
           const wantsPack = input.mainAction.active && input.mainAction.mode === 'PACK' && char.ammo === 0;
           updateCharacterPhysics(char, fwd, rgt, state.cameraYaw, wantsPack, input.manualCrouch, dt);
         } else if (isAuthority) {
@@ -3344,8 +3510,9 @@
           if (net.isHost) {
             sendHostSnapshot();
           } else if (net.hostConn && net.hostConn.open && player) {
-            const mx = input.leftStick.active ? Math.round(input.leftStick.dx * 100) / 100 : 0;
-            const mz = input.leftStick.active ? Math.round(-input.leftStick.dy * 100) / 100 : 0;
+            const mv = getMoveInput();
+            const mx = Math.round(mv.rgt * 100) / 100;
+            const mz = Math.round(mv.fwd * 100) / 100;
             const packing = input.mainAction.active && input.mainAction.mode === 'PACK';
             try {
               net.hostConn.send({
@@ -3372,6 +3539,23 @@
         const sb = state.snowballs[i];
         const pos = sb.mesh.position;
 
+        const ht = sb.homingTarget;
+        if (ht && ht.frozenTimer <= 0) {
+          const hdx = ht.x - pos.x;
+          const hdz = ht.z - pos.z;
+          if (Math.hypot(hdx, hdz) > 0.4) {
+            const sp = Math.hypot(sb.vx, sb.vz);
+            const cur = Math.atan2(sb.vx, sb.vz);
+            let dAng = Math.atan2(hdx, hdz) - cur;
+            dAng = Math.atan2(Math.sin(dAng), Math.cos(dAng));
+            if (Math.abs(dAng) < 1.2) {
+              const maxT = PARK.homingTurnRate * dt;
+              const na = cur + Math.max(-maxT, Math.min(maxT, dAng));
+              sb.vx = Math.sin(na) * sp;
+              sb.vz = Math.cos(na) * sp;
+            }
+          }
+        }
         pos.x += sb.vx * dt;
         pos.y += sb.vy * dt;
         pos.z += sb.vz * dt;
@@ -3400,13 +3584,16 @@
           }
         }
 
-        if (!hit && pos.y <= 2.1 && pos.y >= 0.1) {
+        if (!hit) {
+          const human = sb.owner.isHuman;
           for (const ch of state.characters) {
             if (ch === sb.owner) continue;
             if (state.mode === 'team' && ch.team === sb.team) continue;
             if (ch.frozenTimer > 0 || ch.invulnTimer > 0) continue;
+            const relY = pos.y - (ch.y || 0);
+            if (relY < (human ? -0.1 : 0.1) || relY > (human ? PARK.humanHitMaxY : 2.1)) continue;
 
-            const bonus = sb.owner.isHuman ? PARK.humanHitBonus : 0;
+            const bonus = human ? PARK.humanHitBonus : 0;
             if (Math.hypot(pos.x - ch.x, pos.z - ch.z) < ch.r + sb.radius + bonus) {
               handleSnowballHit(sb, ch, null);
               hit = true;
@@ -3515,16 +3702,24 @@
 
     targetBtn.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
+      pressTarget();
+    });
+
+    function pressTarget() {
       sfx.init();
       if (!state.running) return;
       if (cycleSoftTarget()) {
         const t = state.softTarget;
         showCalloutPopup(`🎯 ${t.name}`, '#fca5a5');
       }
-    });
+    }
 
     sprintBtn.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
+      pressSprint();
+    });
+
+    function pressSprint() {
       sfx.init();
       const player = getMyChar();
       if (!player || !state.running) return;
@@ -3535,7 +3730,7 @@
           try { net.hostConn.send(pkt); } catch (e) {}
         }
       }
-    });
+    }
 
     // [최적화] HUD DOM 캐싱 & 값이 바뀔 때만 DOM 쓰기 (매 프레임 getElementById/innerHTML 제거)
     const _camTarget = new THREE.Vector3();
@@ -3591,12 +3786,17 @@
 
     dodgeBtn.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
+      pressDodge();
+    });
+
+    function pressDodge() {
       sfx.init();
       const player = getMyChar();
       if (!player || !state.running) return;
+      const mvd = getMoveInput();
       const dir =
-        input.leftStick.active && Math.abs(input.leftStick.dx) > 0.2
-          ? Math.sign(input.leftStick.dx)
+        Math.abs(mvd.rgt) > 0.2
+          ? Math.sign(mvd.rgt)
           : Math.random() < 0.5
           ? -1
           : 1;
@@ -3607,13 +3807,17 @@
           try { net.hostConn.send(pkt); } catch (e) {}
         }
       }
-    });
+    }
 
     crouchBtn.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
+      toggleCrouch();
+    });
+
+    function toggleCrouch() {
       input.manualCrouch = !input.manualCrouch;
       crouchBtn.classList.toggle('active', input.manualCrouch);
-    });
+    }
 
     function onTouchStartPoint(id, rawX, rawY) {
       if (!state.running) return;
@@ -3767,18 +3971,142 @@
       for (const t of e.changedTouches) onTouchEndPoint(t.identifier);
     }, { passive: false });
 
+    /**
+     * ============================================================================
+     * 10-B. PC 조작 (WASD + 마우스 시점, 포인터 락)
+     *   WASD/방향키 이동 · 마우스 시점 · 좌클릭 투척(길게 = 차지샷) / 탄 없으면 길게 = 눈 뭉치기
+     *   Shift/Space 달리기 → 달리는 중 한 번 더 = 점프 · Q 회피 · C 숨기 · E/Tab 타겟 전환 · R(길게) 눈 뭉치기
+     * ============================================================================
+     */
+    const keys = new Set();
+
+    function getMoveInput() {
+      if (input.leftStick.active) return { fwd: -input.leftStick.dy, rgt: input.leftStick.dx };
+      let fwd = 0;
+      let rgt = 0;
+      if (keys.has('KeyW') || keys.has('ArrowUp')) fwd += 1;
+      if (keys.has('KeyS') || keys.has('ArrowDown')) fwd -= 1;
+      if (keys.has('KeyD') || keys.has('ArrowRight')) rgt += 1;
+      if (keys.has('KeyA') || keys.has('ArrowLeft')) rgt -= 1;
+      if (fwd !== 0 && rgt !== 0) {
+        fwd *= Math.SQRT1_2;
+        rgt *= Math.SQRT1_2;
+      }
+      return { fwd, rgt };
+    }
+
+    function setPcMode(on) {
+      document.body.classList.toggle('pc-mode', on);
+    }
+
+    function pcBeginAction(source) {
+      if (!state.running || input.mainAction.active) return;
+      const player = getMyChar();
+      input.mainAction = {
+        active: true,
+        id: source,
+        pc: true,
+        mode: player && player.ammo > 0 ? 'THROW' : 'PACK',
+        startTime: performance.now(),
+        startX: 0,
+        startY: 0,
+        currX: 0,
+        currY: 0,
+        dx: 0,
+        dy: 0,
+        dragDist: 0,
+        isTap: true,
+        cancelled: false,
+      };
+    }
+
+    function pcEndAction(source) {
+      const act = input.mainAction;
+      if (!act.active || act.id !== source) return;
+      if (state.running && act.mode === 'THROW') {
+        const held = (performance.now() - act.startTime) / 1000;
+        const preview = getAimPreviewTarget();
+        if (preview && preview.targetVec) {
+          const charged = held >= 0.45;
+          executeLocalThrow3D(preview.targetVec, !charged, charged);
+        }
+      }
+      act.active = false;
+      act.id = null;
+      updateHUD();
+    }
+
+    const isTypingTarget = (el) => el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA');
+
+    window.addEventListener('keydown', (e) => {
+      if (isTypingTarget(e.target)) return;
+      setPcMode(true);
+      if (!state.running) return;
+      const code = e.code;
+      if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)) e.preventDefault();
+      if (e.repeat) return;
+      keys.add(code);
+      if (code === 'ShiftLeft' || code === 'ShiftRight' || code === 'Space') pressSprint();
+      else if (code === 'KeyQ') pressDodge();
+      else if (code === 'KeyC' || code === 'ControlLeft') toggleCrouch();
+      else if (code === 'KeyE' || code === 'Tab') pressTarget();
+      else if (code === 'KeyR') {
+        const p = getMyChar();
+        if (p && p.ammo === 0) pcBeginAction('key_r');
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      keys.delete(e.code);
+      if (e.code === 'KeyR') pcEndAction('key_r');
+    });
+
+    window.addEventListener('blur', () => {
+      keys.clear();
+      pcEndAction('mouse');
+      pcEndAction('key_r');
+    });
+
+    const pointerLocked = () => document.pointerLockElement === webglCanvas;
+    let pcLockFailed = false; // 포인터 락이 막힌 환경(iframe 등)에서는 클릭만으로 투척
+    document.addEventListener('pointerlockerror', () => {
+      pcLockFailed = true;
+    });
+
     webglCanvas.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'touch') return;
-      onTouchStartPoint('ptr_' + e.pointerId, e.clientX, e.clientY);
+      setPcMode(true);
+      if (!state.running) return;
+      if (!pointerLocked() && !pcLockFailed) {
+        try {
+          const r = webglCanvas.requestPointerLock();
+          if (r && r.catch) r.catch(() => { pcLockFailed = true; });
+        } catch (err) {
+          pcLockFailed = true;
+        }
+        return; // 첫 클릭은 마우스 잠금만
+      }
+      if (e.button === 0) pcBeginAction('mouse');
     });
-    webglCanvas.addEventListener('pointermove', (e) => {
-      if (e.pointerType === 'touch') return;
-      onTouchMovePoint('ptr_' + e.pointerId, e.clientX, e.clientY);
-    });
+
     window.addEventListener('pointerup', (e) => {
       if (e.pointerType === 'touch') return;
-      onTouchEndPoint('ptr_' + e.pointerId);
+      if (e.button === 0) pcEndAction('mouse');
     });
+
+    document.addEventListener('mousemove', (e) => {
+      if (!pointerLocked() || !state.running) return;
+      state.cameraYaw -= e.movementX * 0.0028;
+      state.cameraPitch = Math.max(-0.12, Math.min(0.62, state.cameraPitch + e.movementY * 0.0022));
+      if (Math.abs(e.movementX) > 1) input.lastCamManualAt = performance.now();
+    });
+
+    document.addEventListener('pointerlockchange', () => {
+      document.body.classList.toggle('pc-locked', pointerLocked());
+    });
+
+    webglCanvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    window.addEventListener('touchstart', () => setPcMode(false), { passive: true });
 
     /**
      * ============================================================================
@@ -3844,8 +4172,13 @@
       setClass(hud.cover, 'active', player.isCrouching && player.nearCover && player.frozenTimer <= 0);
       setClass(dodgeBtn, 'cooldown', player.dodgeCooldown > 0);
       setClass(sprintBtn, 'active', player.sprintTimer > 0);
+      const sprintHtml = canJump(player) ? '🦘<span>점프</span>' : '💨<span>달리기</span>';
+      if (sprintBtn._html !== sprintHtml) {
+        sprintBtn._html = sprintHtml;
+        sprintBtn.innerHTML = sprintHtml + '<i class="key-badge">Shift</i>';
+      }
       setClass(targetBtn, 'disabled', player.ammo <= 0 || player.frozenTimer > 0);
-      setClass(sprintBtn, 'cooldown', player.sprintTimer <= 0 && player.sprintCooldown > 0);
+      setClass(sprintBtn, 'cooldown', player.sprintTimer <= 0 && player.sprintCooldown > 0 && !canJump(player));
 
       if (player.frozenTimer > 0) {
         setDisplay(hud.frozen, 'block');
@@ -3865,6 +4198,7 @@
       clearAllDynamicFx();
 
       state.running = true;
+      document.body.classList.add('in-game');
       state.timeLeft = PARK.matchDuration;
       input.manualCrouch = false;
       crouchBtn.classList.remove('active');
@@ -3880,8 +4214,13 @@
 
     function endGame() {
       state.running = false;
+      document.body.classList.remove('in-game');
       aimArcGroup.visible = false;
       softLockMarker.visible = false;
+      keys.clear();
+      if (document.pointerLockElement) {
+        try { document.exitPointerLock(); } catch (e) {}
+      }
       state.softTarget = null;
       document.getElementById('frozen-banner').style.display = 'none';
       document.getElementById('pack-progress-box').style.display = 'none';
