@@ -1223,6 +1223,39 @@
     .char-card img { width: 52px; height: 65px; object-fit: contain; pointer-events: none; }
     .char-card span { font-size: 11px; font-weight: 900; line-height: 1.1; }
     .char-card.active { border-color: #f97316; background: linear-gradient(#ffedd5, #fff7ed); box-shadow: 0 3px 0 #1e293b; transform: translateY(-2px); }
+    /* 화면 밖 / 조작 버튼 아래 적 방향 화살표 */
+    #offscreen-layer { position: absolute; inset: 0; pointer-events: none; z-index: 9; }
+    .offs-arrow {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 34px;
+      height: 34px;
+      margin: -17px 0 0 -17px;
+      display: none;
+      align-items: center;
+      justify-content: center;
+    }
+    .offs-arrow::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: #ef4444;
+      clip-path: polygon(50% 0%, 100% 70%, 70% 70%, 70% 100%, 30% 100%, 30% 70%, 0% 70%);
+      transform: rotate(var(--rot, 0deg));
+      filter: drop-shadow(0 0 2px #fff);
+    }
+    .offs-arrow b {
+      position: relative;
+      margin-top: 40px;
+      font-size: 10px;
+      font-weight: 900;
+      color: #fff;
+      background: rgba(127, 29, 29, 0.85);
+      border-radius: 6px;
+      padding: 0 4px;
+      white-space: nowrap;
+    }
     #main-action-base::after {
       content: '';
       position: absolute;
@@ -1259,6 +1292,7 @@
     <div id="damage-flash"></div>
     <div id="low-hp-edge"></div>
     <div id="hit-dir-layer"></div>
+    <div id="offscreen-layer"></div>
 
     <!-- 눈 뭉치기 진행 게이지 -->
     <div id="pack-progress-box">
@@ -1778,12 +1812,12 @@
       retargetDanger: 7,      // 다른 적이 이 거리(m) 안으로 들어오면 자동 전환
       manualTargetHoldMs: 3000, // 타겟 버튼으로 고른 적은 이 시간 동안 자동 전환하지 않음
       // [2.5D 탑다운 카메라]
-      camHeight: 19.5,        // 카메라 높이(m)
-      camBack: 12.5,          // 카메라가 캐릭터 뒤로 떨어진 거리(m) → 내려다보는 각도 약 57도
-      camLookAhead: 4.0,      // 화면 중심을 캐릭터보다 앞(적 진영 쪽)으로 이동
-      camFov: 52,
+      camHeight: 24,          // 카메라 높이(m)
+      camBack: 10,            // 카메라가 화면 중심 뒤로 떨어진 거리(m) → 내려다보는 각도 약 67도 (v2 57도)
+      camLookAhead: -1.6,     // 음수 = 캐릭터가 화면 중앙보다 약간 위 → 아래(뒤쪽) 시야 확보
+      camFov: 55,
       // [2D 빌보드 캐릭터]
-      spriteH: 2.9,           // 스프라이트 세로 크기(m) — 이미지 비율 4:5 (가로 = 세로 × 0.8)
+      spriteH: 3.1,           // 스프라이트 세로 크기(m) — 이미지 비율 4:5 (가로 = 세로 × 0.8)
       spriteTilt: 0.45,       // 스프라이트를 카메라 쪽으로 눕히는 비율 (0 = 똑바로 섬, 1 = 화면과 평행)
       autoAimRange: 19.5,     // 탭 투척(자동 조준) 대상 탐색 거리
     };
@@ -1875,7 +1909,7 @@
     const snowPos = new Float32Array(snowCount * 3);
     for (let i = 0; i < snowCount; i++) {
       snowPos[i * 3] = (Math.random() - 0.5) * 75;
-      snowPos[i * 3 + 1] = Math.random() * 24;
+      snowPos[i * 3 + 1] = Math.random() * 15;
       snowPos[i * 3 + 2] = (Math.random() - 0.5) * 85;
     }
     snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
@@ -4155,6 +4189,113 @@
     scene.add(softLockMarker);
 
     // [탑다운] 탭 투척 시 노릴 적을 발밑 빨간 링으로 표시
+    // ── [v3] 캐릭터를 가리는 엄폐물/건물 반투명 처리 ──
+    const occluders = [];
+    function collectOccluders() {
+      occluders.length = 0;
+      const box = new THREE.Box3();
+      envGroup.updateMatrixWorld(true);
+      envGroup.traverse((o) => {
+        if (!o.isMesh || !o.material || Array.isArray(o.material)) return;
+        box.setFromObject(o);
+        if (box.max.y < 0.9) return; // 바닥/매트 제외
+        if (box.max.x - box.min.x > 60 || box.max.z - box.min.z > 60) return;
+        o.material = o.material.clone();
+        o.material.transparent = true;
+        o.material.opacity = 1;
+        o.userData.fade = 1;
+        o.userData.hit = false;
+        occluders.push(o);
+      });
+    }
+    const _occRay = new THREE.Raycaster();
+    const _occTarget = new THREE.Vector3();
+    const _occDir = new THREE.Vector3();
+    function updateOccluderFade(dt) {
+      if (occluders.length === 0) return;
+      for (const o of occluders) o.userData.hit = false;
+      for (const c of state.characters) {
+        for (const h of [0.5, 1.7]) {
+          _occTarget.set(c.x, (c.y || 0) + h, c.z);
+          _occDir.subVectors(_occTarget, camera.position);
+          const dist = _occDir.length();
+          _occRay.set(camera.position, _occDir.normalize());
+          _occRay.far = dist - 0.3;
+          const hits = _occRay.intersectObjects(occluders, false);
+          for (const hh of hits) hh.object.userData.hit = true;
+        }
+      }
+      const k = Math.min(1, dt * 10);
+      for (const o of occluders) {
+        const target = o.userData.hit ? 0.32 : 1;
+        const f = o.userData.fade + (target - o.userData.fade) * k;
+        o.userData.fade = f;
+        if (Math.abs(o.material.opacity - f) > 0.004) {
+          o.material.opacity = f;
+          o.material.depthWrite = f > 0.95;
+        }
+      }
+    }
+
+    // ── [v3] 화면 밖(또는 조작 버튼 아래) 적 방향 화살표 ──
+    const offsLayer = document.getElementById('offscreen-layer');
+    const offsArrows = [];
+    const _proj = new THREE.Vector3();
+    function updateOffscreenArrows(player) {
+      const W = viewState.logicalW;
+      const H = viewState.logicalH;
+      const minX = 26, maxX = W - 26, minY = 64, maxY = H - 120;
+      const cx = W / 2;
+      const cy = (minY + maxY) / 2;
+      let n = 0;
+      for (const c of state.characters) {
+        if (!running() || !isEnemyOf(player, c)) continue;
+        _proj.set(c.x, 1.2, c.z).project(camera);
+        let sx = (_proj.x * 0.5 + 0.5) * W;
+        let sy = (-_proj.y * 0.5 + 0.5) * H;
+        if (_proj.z > 1) { sx = W - sx; sy = H - sy; }
+        const offscreen = sx < 8 || sx > W - 8 || sy < 8 || sy > H - 8;
+        // 조작 버튼에 가려지는 구역 (왼쪽 스틱 / 오른쪽 버튼 묶음)
+        const underLeft = sx < 170 && sy > H - 160;
+        const underRight = sx > W - 320 && sy > H - 200;
+        if (!offscreen && !underLeft && !underRight) continue;
+        let ax, ay, dx, dy;
+        if (offscreen) {
+          dx = sx - cx;
+          dy = sy - cy;
+          const t = Math.min(
+            dx !== 0 ? Math.abs((dx > 0 ? maxX - cx : minX - cx) / dx) : Infinity,
+            dy !== 0 ? Math.abs((dy > 0 ? maxY - cy : minY - cy) / dy) : Infinity
+          );
+          ax = cx + dx * t;
+          ay = cy + dy * t;
+        } else {
+          ax = Math.max(minX, Math.min(maxX, sx));
+          ay = (underLeft ? H - 160 : H - 200) - 22;
+          dx = sx - ax;
+          dy = sy - ay;
+        }
+        let el = offsArrows[n];
+        if (!el) {
+          el = document.createElement('div');
+          el.className = 'offs-arrow';
+          el.appendChild(document.createElement('b'));
+          offsLayer.appendChild(el);
+          offsArrows.push(el);
+        }
+        el.style.display = 'flex';
+        el.style.transform = `translate(${Math.round(ax)}px, ${Math.round(ay)}px)`;
+        el.style.setProperty('--rot', `${Math.round((Math.atan2(dx, -dy) * 180) / Math.PI)}deg`);
+        const d = `${Math.round(Math.hypot(c.x - player.x, c.z - player.z))}m`;
+        if (el.firstChild.textContent !== d) el.firstChild.textContent = d;
+        n++;
+      }
+      for (let i = n; i < offsArrows.length; i++) offsArrows[i].style.display = 'none';
+    }
+    function running() {
+      return state.running;
+    }
+
     function updateAutoTargetMarker(player) {
       const t = player.ammo > 0 && player.frozenTimer <= 0 ? findAutoAimTarget(player) : null;
       state.softTarget = t;
@@ -4511,6 +4652,8 @@
       }
 
       updateAimArcVisual();
+      updateOccluderFade(dt);
+      if (player) updateOffscreenArrows(player);
       updateHUD();
     }
 
@@ -5105,6 +5248,7 @@
 
       // [최적화] 맵은 고정 구조라 최초 1회만 생성 (매 판 재생성 + 누수 제거)
       if (envGroup.children.length === 0) buildApartmentPlayground();
+      if (occluders.length === 0) collectOccluders();
       spawnCharacters3D();
 
       startModal.classList.add('hidden');
@@ -5122,6 +5266,7 @@
         try { document.exitPointerLock(); } catch (e) {}
       }
       state.softTarget = null;
+      offsArrows.forEach((el) => (el.style.display = 'none'));
       document.getElementById('frozen-banner').style.display = 'none';
       document.getElementById('pack-progress-box').style.display = 'none';
 
@@ -5250,7 +5395,7 @@
       const fall = dt * 2.1;
       for (let i = 1; i < arr.length; i += 3) {
         let y = arr[i] - fall;
-        if (y < 0) y = 24;
+        if (y < 0) y = 15;
         arr[i] = y;
       }
       posAttr.needsUpdate = true;
