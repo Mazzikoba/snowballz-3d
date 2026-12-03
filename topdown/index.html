@@ -1786,6 +1786,7 @@
       matchDuration: 90,
       maxAmmo: 1,       // 단발 보유 (최대 1개)
       packDuration: 0.5, // 눈 뭉치기(재장전) 소요 시간 (v9 0.75초 → 0.5초)
+      botPackDuration: 1.0, // AI 눈 뭉치기 시간 (탑다운 v5)
       minRange: 4.5,
       maxRange: 18.0,   // 탑다운: 화면 안에서 보이는 거리로 (3D 버전 25)
       // [난이도/조작 튜닝]
@@ -3852,7 +3853,7 @@
       } else {
         if (wantsPack && char.ammo === 0 && char.dodgeTimer <= 0 && char.sprintTimer <= 0) {
           char.isPacking = true;
-          char.packProgress += dt / PARK.packDuration;
+          char.packProgress += dt / (char.isHuman ? PARK.packDuration : PARK.botPackDuration);
           char.packSoundTimer -= dt;
           if (char.packSoundTimer <= 0) {
             char.packSoundTimer = 0.35;
