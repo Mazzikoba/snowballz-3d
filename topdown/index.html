@@ -2322,6 +2322,9 @@
       basePath: 'sprites/',
       dirs: ['front', 'back', 'side'],
       optional: ['front_crouch', 'back_crouch', 'side_crouch'],
+      // 걷기 스프라이트 시트: <id>_front_walk.png 등, 가로로 4칸 이어 붙인 PNG (칸 하나 = 512×640 → 2048×640)
+      walk: ['front_walk', 'back_walk', 'side_walk'],
+      walkFrames: 4,
       // file:// 로 연 경우 WebGL 보안 정책상 외부 이미지를 쓸 수 없어 임시 그림만 사용
       tryExternal: /^https?:$/.test(location.protocol),
     };
@@ -2534,6 +2537,7 @@
         if (imgSrc) {
           // 내장 정면 그림이 있는 캐릭터: 뒤/옆/정면 교체 그림을 바로 찾음
           SPRITE_ASSETS.dirs.forEach((d) => tryLoad(d, d === 'back' ? () => SPRITE_ASSETS.optional.forEach((o) => tryLoad(o)) : null));
+          SPRITE_ASSETS.walk.forEach((w) => tryLoad(w));
         } else {
           tryLoad('front', () => {
             SPRITE_ASSETS.dirs.forEach((d) => d !== 'front' && tryLoad(d));
@@ -3427,6 +3431,7 @@
       const dist = Math.min(PARK.maxRange, Math.max(PARK.minRange, Math.hypot(dx, dz)));
       const baseYaw = Math.atan2(-dx, -dz);
       shooter.yaw = baseYaw;
+      shooter.throwAnim = 1; // 던지는 동작 (스프라이트 늘였다 찌그러짐)
 
       const flightTime = estimateFlightTime(dist, isAutoAim, isCharged);
 
@@ -3961,6 +3966,7 @@
         char.y += char.vy * dt;
         if (char.y <= 0) {
           char.y = 0;
+          char.landAnim = 1; // 착지 찌그러짐
           char.vy = 0;
           spawnSnowBurst3D(char.x, 0.15, char.z, 0xffffff, 6, 3.0);
         }
@@ -4019,75 +4025,169 @@
     }
 
     // [탑다운] 2D 스프라이트 표시: 방향 프레임, 걷기 흔들림, 앉기, 회피, 빙결, 피격 번쩍임
+    // 걷기 시트 텍스처는 캐릭터마다 복제해서 프레임(offset)을 따로 움직임
+    function getWalkTex(vis, key) {
+      const src = vis.frames[key];
+      if (!src) return null;
+      vis.walkTex = vis.walkTex || {};
+      let t = vis.walkTex[key];
+      if (!t || t.source !== src.source) {
+        t = src.clone();
+        t.needsUpdate = true;
+        t.repeat.set(1 / SPRITE_ASSETS.walkFrames, 1);
+        vis.walkTex[key] = t;
+      }
+      return t;
+    }
+
     function updateCharacterVisual(char, dt) {
       const vis = char.visual;
       if (char.hitFlash > 0) char.hitFlash -= dt;
+      const A = (char.anim = char.anim || { walk: 0, lean: 0, flip: false, turn: 0, t: Math.random() * 10 });
+      A.t += dt;
 
       vis.root.position.set(char.x, 0, char.z);
       orientBillboard(vis, state.cameraYaw);
       vis.bodyPivot.position.y = char.y;
-      // 점프 중엔 그림자가 땅에 남아 작아짐
       const sh = 1 / (1 + char.y * 0.45);
       vis.blob.scale.set(sh, 1, sh);
 
-      // 방향 프레임 선택 (정면/뒤/옆, 왼쪽은 좌우 반전)
+      // ── 방향: 정면/뒤/옆. 정면 그림만 있으면 화면 좌우 이동 방향으로 좌우 반전 ──
       const pick = pickSpriteDir(char.yaw, state.cameraYaw);
+      const frontOnly = vis.frames.side === vis.frames.front;
+      let wantFlip = pick.flip;
+      if (frontOnly) {
+        const rel = Math.atan2(Math.sin(char.yaw - state.cameraYaw), Math.cos(char.yaw - state.cameraYaw));
+        if (Math.abs(Math.sin(rel)) > 0.35) wantFlip = rel > 0;
+        else wantFlip = A.flip;
+      }
+      // 뒤집을 때 즉시 반전하지 않고 가로로 접혔다 펴지는 회전 동작
+      if (wantFlip !== A.flip && A.turn <= 0) A.turn = 0.16;
+      let turnScale = 1;
+      if (A.turn > 0) {
+        A.turn -= dt;
+        const k = Math.max(0, A.turn) / 0.16; // 1 → 0
+        if (k < 0.5 && wantFlip !== A.flip) A.flip = wantFlip;
+        turnScale = Math.max(0.08, Math.abs(k * 2 - 1));
+      }
+
+      const speed = Math.hypot(char.vx, char.vz);
+      const grounded = char.y <= 0.001;
+      const moving = speed > 0.6 && grounded && !char.isCrouching && char.frozenTimer <= 0;
+      A.walk += ((moving ? Math.min(1, speed / 6) : 0) - A.walk) * Math.min(1, dt * 10);
+
+      // ── 텍스처 선택 (걷기 시트 > 숨기 > 기본) ──
       const crouchKey = `${pick.dir}_crouch`;
+      const walkKey = `${pick.dir}_walk`;
       const useCrouchFrame = char.isCrouching && char.frozenTimer <= 0 && vis.frames[crouchKey];
-      const map = useCrouchFrame ? vis.frames[crouchKey] : vis.frames[pick.dir];
+      let map = useCrouchFrame ? vis.frames[crouchKey] : vis.frames[pick.dir];
+      let usingSheet = false;
+      if (moving && vis.frames[walkKey]) {
+        const wt = getWalkTex(vis, walkKey);
+        const n = SPRITE_ASSETS.walkFrames;
+        const ph = ((char.walkPhase % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+        wt.offset.x = Math.floor((ph / (Math.PI * 2)) * n) / n;
+        map = wt;
+        usingSheet = true;
+      }
       if (vis.curMap !== map) {
         vis.curMap = map;
         vis.spriteMat.map = map;
         vis.xrayMat.map = map;
       }
-      if (vis.frames.side === vis.frames.front) pick.flip = false; // 옆모습 그림이 없으면 뒤집지 않음
-      vis.sprite.scale.x = pick.flip ? -1 : 1;
 
       vis.handBall.visible = char.frozenTimer <= 0 && char.ammo > 0;
 
-      // 색: 빙결 = 하늘색, 피격 = 하얗게 번쩍
       const c = vis.spriteMat.color;
       if (char.frozenTimer > 0) c.setRGB(0.6, 0.88, 1.0);
       else if (char.hitFlash > 0) c.setRGB(2.6, 2.6, 2.6);
       else c.setRGB(1, 1, 1);
 
+      const flipSign = A.flip ? -1 : 1;
       if (char.frozenTimer > 0) {
         vis.iceBlock.visible = true;
-        vis.sprite.scale.y = 1.0;
+        vis.sprite.scale.set(flipSign, 1, 1);
         vis.sprite.rotation.z = 0;
         vis.sprite.position.y = 0;
         return;
       }
       vis.iceBlock.visible = false;
 
-      const squash = char.isCrouching && !useCrouchFrame;
-      const targetScaleY = squash ? 0.66 : 1.0;
-      vis.sprite.scale.y += (targetScaleY - vis.sprite.scale.y) * Math.min(1, dt * 16);
-      const wide = squash ? 1.1 : 1.0;
-      vis.sprite.scale.x = (pick.flip ? -1 : 1) * wide;
+      // ── 스쿼시 & 스트레치 합성 ──
+      let sx = 1;
+      let sy = 1;
+      let bob = 0;
+      let rot = 0;
 
-      // 피격 펀치: 가로로 퍼졌다가 돌아오며 좌우로 흔들림
+      // 숨쉬기 (가만히 있을 때)
+      const idle = 1 - A.walk;
+      sy *= 1 + 0.025 * idle * Math.sin(A.t * 2.6);
+      sx *= 1 - 0.015 * idle * Math.sin(A.t * 2.6);
+
+      // 걷기: 발걸음마다 통통 튀고, 착지 순간 살짝 눌림
+      if (!usingSheet) {
+        const step = Math.sin(char.walkPhase);
+        bob += Math.abs(step) * 0.2 * A.walk;
+        const sq = Math.cos(char.walkPhase * 2); // 발이 닿을 때 +1
+        sy *= 1 - 0.07 * sq * A.walk;
+        sx *= 1 + 0.05 * sq * A.walk;
+        rot += step * 0.06 * A.walk;
+      } else {
+        bob += Math.abs(Math.sin(char.walkPhase)) * 0.06 * A.walk;
+      }
+
+      // 이동 방향으로 몸 기울이기 (화면 기준 좌우 속도)
+      const cy = state.cameraYaw;
+      const screenVX = char.vx * Math.cos(cy) - char.vz * Math.sin(cy);
+      const targetLean = Math.max(-0.16, Math.min(0.16, -screenVX * 0.02));
+      A.lean += (targetLean - A.lean) * Math.min(1, dt * 8);
+      rot += A.lean;
+
+      // 숨기
+      const squash = char.isCrouching && !useCrouchFrame;
+      A.crouch = (A.crouch || 0) + ((squash ? 1 : 0) - (A.crouch || 0)) * Math.min(1, dt * 16);
+      sy *= 1 - 0.34 * A.crouch;
+      sx *= 1 + 0.1 * A.crouch;
+
+      // 던지기: 순간 늘어났다가 앞으로 숙이며 눌림
+      if (char.throwAnim > 0) {
+        char.throwAnim = Math.max(0, char.throwAnim - dt * 4.5);
+        const p = 1 - char.throwAnim; // 0 → 1
+        const s = p < 0.3 ? p / 0.3 : 1 - (p - 0.3) / 0.7;
+        sy *= 1 + (p < 0.3 ? 0.12 : -0.08) * s;
+        sx *= 1 + (p < 0.3 ? -0.06 : 0.06) * s;
+        const tx = -Math.sin(char.yaw) * Math.cos(cy) + Math.cos(char.yaw) * Math.sin(cy);
+        rot += (tx > 0 ? -1 : 1) * 0.18 * s;
+      }
+
+      // 점프 중엔 세로로 늘어나고, 착지하면 눌림
+      if (!grounded) {
+        const st = Math.max(-1, Math.min(1, char.vy / PARK.jumpVel));
+        sy *= 1 + 0.1 * st;
+        sx *= 1 - 0.06 * st;
+      }
+      if (char.landAnim > 0) {
+        char.landAnim = Math.max(0, char.landAnim - dt * 6);
+        sy *= 1 - 0.18 * char.landAnim;
+        sx *= 1 + 0.12 * char.landAnim;
+      }
+
+      // 피격 펀치
       if (char.hitPunch > 0) {
         char.hitPunch = Math.max(0, char.hitPunch - dt * 4);
         const p = char.hitPunch;
-        vis.sprite.scale.x *= 1 + 0.28 * p;
-        vis.sprite.scale.y *= 1 - 0.22 * p;
-      }
-
-      const speed = Math.hypot(char.vx, char.vz);
-      const walking = !char.isCrouching && speed > 0.6 && char.y <= 0.001;
-      vis.sprite.position.y = walking ? Math.abs(Math.sin(char.walkPhase)) * 0.16 : 0;
-
-      if (char.hitPunch > 0) {
-        vis.sprite.rotation.z = Math.sin(char.hitPunch * 28) * 0.22 * char.hitPunch;
+        sx *= 1 + 0.28 * p;
+        sy *= 1 - 0.22 * p;
+        rot = Math.sin(p * 28) * 0.22 * p;
       } else if (char.dodgeTimer > 0) {
         const lean = Math.sin((char.dodgeTimer / 0.36) * Math.PI);
-        vis.sprite.rotation.z = -char.dodgeDir * 0.5 * lean;
-      } else if (walking) {
-        vis.sprite.rotation.z = Math.sin(char.walkPhase) * 0.07; // 뒤뚱뒤뚱
-      } else {
-        vis.sprite.rotation.z *= 0.75;
+        rot = -char.dodgeDir * 0.5 * lean;
       }
+
+      vis.sprite.scale.set(flipSign * sx * turnScale, sy, 1);
+      vis.sprite.position.y = bob;
+      if (char.hitPunch > 0 || char.dodgeTimer > 0) vis.sprite.rotation.z = rot;
+      else vis.sprite.rotation.z += (rot - vis.sprite.rotation.z) * Math.min(1, dt * 18);
     }
 
     function findNearestCoverSpot(x, z, threatX, threatZ) {
