@@ -4102,8 +4102,27 @@
       const sh = 1 / (1 + char.y * 0.45);
       vis.blob.scale.set(sh, 1, sh);
 
+      // ── 실제로 움직인 속도 (AI·원격 플레이어 포함 모든 캐릭터 공통) ──
+      if (A.px === undefined) { A.px = char.x; A.pz = char.z; A.vx = 0; A.vz = 0; }
+      const idt = 1 / Math.max(dt, 1e-3);
+      let ovx = (char.x - A.px) * idt;
+      let ovz = (char.z - A.pz) * idt;
+      if (Math.hypot(ovx, ovz) > 20) { ovx = 0; ovz = 0; } // 순간이동(부활 등)은 무시
+      A.px = char.x; A.pz = char.z;
+      const kv = Math.min(1, dt * 12);
+      A.vx += (ovx - A.vx) * kv;
+      A.vz += (ovz - A.vz) * kv;
+      const obsSpeed = Math.hypot(A.vx, A.vz);
+      // 원격 캐릭터는 물리 속도가 없으니 발걸음 박자를 여기서 진행
+      if (obsSpeed > 0.6 && Math.hypot(char.vx, char.vz) < 0.3) char.walkPhase += dt * 14;
+
+      // ── 바라보는 방향: 걷는 중엔 이동 방향, 조준·던지기 중엔 조준 방향 ──
+      const aimingNow = char.isPlayer && input.mainAction.active && input.mainAction.mode === 'THROW';
+      let faceYaw = char.yaw;
+      if (obsSpeed > 1.2 && !(char.throwAnim > 0) && !aimingNow && char.dodgeTimer <= 0) faceYaw = Math.atan2(-A.vx, -A.vz);
+
       // ── 방향: 정면/뒤/옆 + 좌우 반전 (즉시 반전, 떨림 방지용 여유각·최소 유지시간) ──
-      let rel = char.yaw - state.cameraYaw;
+      let rel = faceYaw - state.cameraYaw;
       rel = Math.atan2(Math.sin(rel), Math.cos(rel));
       const absRel = Math.abs(rel);
       // 대각선 걷기 시트가 있으면 8방향(뒤·뒤대각·옆·앞대각·앞), 없으면 3방향
@@ -4143,7 +4162,7 @@
       pick.flip = frontOnly || angled ? A.flip : false;
       const turnScale = 1;
 
-      const speed = Math.hypot(char.vx, char.vz);
+      const speed = Math.max(Math.hypot(char.vx, char.vz), obsSpeed);
       const grounded = char.y <= 0.001;
       const moving = speed > 0.6 && grounded && !char.isCrouching && char.frozenTimer <= 0;
       A.walk += ((moving ? Math.min(1, speed / 6) : 0) - A.walk) * Math.min(1, dt * 10);
@@ -4215,7 +4234,7 @@
 
       // 이동 방향으로 몸 기울이기 (화면 기준 좌우 속도)
       const cy = state.cameraYaw;
-      const screenVX = char.vx * Math.cos(cy) - char.vz * Math.sin(cy);
+      const screenVX = A.vx * Math.cos(cy) - A.vz * Math.sin(cy);
       const targetLean = Math.max(-0.16, Math.min(0.16, -screenVX * 0.02));
       A.lean += (targetLean - A.lean) * Math.min(1, dt * 8);
       rot += A.lean;
