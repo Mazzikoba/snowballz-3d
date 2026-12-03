@@ -1294,6 +1294,274 @@
       border: 2px dashed rgba(30, 41, 59, 0.35);
       pointer-events: none;
     }
+
+    /* ========================================================================
+       로비 (완성판): 타이틀 그림 배경 + 유리판, 큰 캐릭터, 모드 카드, 둥근 출발 버튼
+       ======================================================================== */
+    #start-modal {
+      background:
+        linear-gradient(180deg, rgba(15, 23, 42, 0.35), rgba(15, 23, 42, 0.6)),
+        var(--lobby-bg, #1e293b) center / cover no-repeat;
+      backdrop-filter: none;
+      padding: 8px 12px;
+    }
+    #start-modal .lobby-card {
+      position: relative;
+      width: min(900px, 100%);
+      max-width: none;
+      height: min(380px, 100%);
+      max-height: none;
+      overflow: hidden;
+      display: grid;
+      grid-template-columns: 37% 1fr;
+      gap: 0;
+      padding: 0;
+      background: rgba(15, 23, 42, 0.42);
+      backdrop-filter: blur(14px) saturate(1.25);
+      -webkit-backdrop-filter: blur(14px) saturate(1.25);
+      border: 1.5px solid rgba(255, 255, 255, 0.5);
+      border-radius: 26px;
+      box-shadow: 0 18px 50px rgba(2, 6, 23, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+      color: #ffffff;
+    }
+    #start-modal .lobby-card > * { flex-shrink: initial; }
+
+    /* 왼쪽 캐릭터 무대 */
+    .lobby-hero {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      padding: 8px 10px 12px;
+      min-height: 0;
+      background: radial-gradient(ellipse 80% 60% at 50% 62%, rgba(186, 230, 253, 0.35), rgba(186, 230, 253, 0) 70%);
+      border-right: 1px solid rgba(255, 255, 255, 0.22);
+    }
+    .hero-stage { position: relative; flex: 1; width: 100%; min-height: 0; }
+    .hero-glow {
+      position: absolute; left: 50%; bottom: 6%; width: 78%; aspect-ratio: 1;
+      transform: translateX(-50%);
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(255, 255, 255, 0.55), rgba(125, 211, 252, 0.18) 45%, rgba(125, 211, 252, 0) 70%);
+      animation: heroGlow 2.6s ease-in-out infinite;
+    }
+    .hero-shadow {
+      position: absolute; left: 50%; bottom: 3%; width: 46%; height: 9%;
+      transform: translateX(-50%);
+      border-radius: 50%;
+      background: radial-gradient(ellipse, rgba(2, 6, 23, 0.45), rgba(2, 6, 23, 0) 70%);
+    }
+    .hero-sprite {
+      position: absolute; left: 50%; bottom: 5%;
+      height: 96%; aspect-ratio: 4 / 5;
+      transform: translateX(-50%);
+      background-repeat: no-repeat;
+      background-size: contain;
+      background-position: center bottom;
+      filter: drop-shadow(0 6px 10px rgba(2, 6, 23, 0.35));
+      transform-origin: 50% 100%;
+      animation: heroBreath 1.9s ease-in-out infinite;
+    }
+    .hero-sprite.sheet { background-size: 400% 100%; background-position: 0% 100%; }
+    .hero-sprite.pop { animation: heroPop 0.38s ease-out, heroBreath 1.9s ease-in-out 0.38s infinite; }
+    @keyframes heroBreath { 0%, 100% { transform: translateX(-50%) scale(1, 1); } 50% { transform: translateX(-50%) scale(1.02, 0.985); } }
+    @keyframes heroPop { 0% { transform: translateX(-50%) scale(0.75); opacity: 0.2; } 70% { transform: translateX(-50%) scale(1.06); opacity: 1; } 100% { transform: translateX(-50%) scale(1); } }
+    @keyframes heroGlow { 0%, 100% { opacity: 0.75; } 50% { opacity: 1; } }
+    .hero-name {
+      font-size: clamp(22px, 3.6vw, 30px);
+      font-weight: 900;
+      line-height: 1.1;
+      letter-spacing: 1px;
+      text-shadow: 0 2px 0 rgba(15, 23, 42, 0.7), 0 0 14px rgba(125, 211, 252, 0.6);
+    }
+    #start-modal .char-desc {
+      margin-top: 3px;
+      font-size: 11.5px;
+      font-weight: 800;
+      color: #e0f2fe;
+      text-align: center;
+      line-height: 1.35;
+      min-height: 0;
+      max-width: 92%;
+      opacity: 0.92;
+    }
+
+    /* 오른쪽 */
+    .lobby-side {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 12px 14px 12px 16px;
+      min-height: 0;
+      overflow-y: auto;
+      touch-action: pan-y;
+    }
+    .lobby-side > * { flex-shrink: 0; }
+    #start-modal .modal-header { text-align: left; }
+    #start-modal .game-title {
+      color: #ffffff;
+      font-size: clamp(17px, 2.6vw, 21px);
+      text-shadow: 0 2px 0 rgba(15, 23, 42, 0.55);
+    }
+
+    /* 모드 카드 */
+    #start-modal .tab-row,
+    #start-modal .mode-row { display: flex; gap: 8px; background: none; border: none; padding: 0; border-radius: 0; }
+    #start-modal .tab-btn,
+    #start-modal .mode-btn {
+      flex: 1;
+      display: grid;
+      grid-template-columns: auto 1fr;
+      grid-template-rows: auto auto;
+      align-items: center;
+      column-gap: 9px;
+      text-align: left;
+      padding: 8px 11px;
+      border-radius: 16px;
+      border: 1.5px solid rgba(255, 255, 255, 0.38);
+      background: rgba(255, 255, 255, 0.12);
+      color: #ffffff;
+      font-family: inherit;
+      cursor: pointer;
+      box-shadow: none;
+      transition: transform 0.18s ease, background 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+    }
+    #start-modal .tab-btn i,
+    #start-modal .mode-btn i { grid-row: 1 / span 2; font-style: normal; font-size: 26px; line-height: 1; }
+    #start-modal .tab-btn b { font-size: 14.5px; font-weight: 900; line-height: 1.15; }
+    #start-modal .tab-btn small { font-size: 10.5px; font-weight: 800; opacity: 0.8; line-height: 1.1; }
+    #start-modal .mode-btn { padding: 6px 11px; border-radius: 14px; }
+    #start-modal .mode-btn i { font-size: 19px; }
+    #start-modal .mode-btn b { grid-row: 1 / span 2; font-size: 13px; font-weight: 900; }
+    #start-modal .tab-btn.active,
+    #start-modal .mode-btn.active {
+      background: linear-gradient(160deg, rgba(56, 189, 248, 0.95), rgba(2, 132, 199, 0.95));
+      border-color: #ffffff;
+      color: #ffffff;
+      transform: scale(1.04);
+      box-shadow: 0 0 0 2px rgba(186, 230, 253, 0.55), 0 0 20px rgba(125, 211, 252, 0.85), 0 4px 10px rgba(2, 6, 23, 0.35);
+    }
+    #start-modal .mode-btn.active {
+      background: linear-gradient(160deg, rgba(251, 191, 36, 0.95), rgba(249, 115, 22, 0.95));
+      box-shadow: 0 0 0 2px rgba(254, 240, 138, 0.5), 0 0 18px rgba(251, 191, 36, 0.8), 0 4px 10px rgba(2, 6, 23, 0.35);
+    }
+    #start-modal .multi-box { background: rgba(255, 255, 255, 0.92); border: 1.5px solid rgba(255, 255, 255, 0.7); color: #1e293b; }
+
+    /* 아래: 얼굴 아이콘 + 출발 */
+    .lobby-bottom {
+      margin-top: auto;
+      display: flex;
+      align-items: flex-end;
+      gap: 10px;
+      padding: 0 8px 7px 0;
+    }
+    .lobby-pick { flex: 1; min-width: 0; }
+    #start-modal .char-pick-label { color: #e0f2fe; font-size: 11px; font-weight: 900; margin: 0 0 3px 2px; letter-spacing: 0.5px; }
+    #start-modal .char-pick-row { gap: 7px; padding: 3px 2px 2px; overflow-x: auto; }
+    #start-modal .char-card {
+      width: 52px;
+      padding: 0;
+      border: none;
+      background: none;
+      align-items: center;
+      gap: 2px;
+      color: #ffffff;
+      box-shadow: none;
+      transform: none;
+    }
+    #start-modal .char-card .face {
+      width: 48px; height: 48px;
+      border-radius: 50%;
+      overflow: hidden;
+      position: relative;
+      border: 2.5px solid rgba(255, 255, 255, 0.55);
+      background: radial-gradient(circle at 50% 35%, #f0f9ff, #bae6fd);
+      transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+    #start-modal .char-card .face img {
+      position: absolute; left: 50%; top: var(--face-top, -13px);
+      width: 92px; height: 115px;
+      transform: translateX(-50%);
+      object-fit: contain;
+      object-position: top center;
+    }
+    #start-modal .char-card span { font-size: 10.5px; font-weight: 900; opacity: 0.85; }
+    #start-modal .char-card.active .face {
+      border-color: #fbbf24;
+      transform: scale(1.1);
+      box-shadow: 0 0 0 2px rgba(254, 240, 138, 0.6), 0 0 14px rgba(251, 191, 36, 0.9);
+    }
+    #start-modal .char-card.active span { opacity: 1; color: #fde68a; }
+    #start-modal .chip-strip { display: flex; justify-content: flex-start; gap: 6px; margin-top: 2px; }
+    #start-modal .info-chip { background: rgba(255, 255, 255, 0.14); border: 1px solid rgba(255, 255, 255, 0.35); color: #e0f2fe; font-size: 10.5px; padding: 2px 9px; }
+    .start-hint { font-size: 11px; font-weight: 800; color: #fde68a; min-height: 0; margin: 2px 0 0 2px; }
+    .start-hint:empty { display: none; }
+
+    /* 둥근 출발 버튼 */
+    #start-modal #start-btn {
+      position: relative;
+      flex: 0 0 auto;
+      width: 90px; height: 90px;
+      padding: 0;
+      border-radius: 50%;
+      border: 3px solid #ffffff;
+      background: radial-gradient(circle at 35% 30%, #fde68a, #fb923c 55%, #ea580c);
+      color: #ffffff;
+      font-size: 21px;
+      font-weight: 900;
+      letter-spacing: 1px;
+      text-shadow: 0 2px 0 rgba(124, 45, 18, 0.7);
+      box-shadow: 0 5px 0 #9a3412, 0 10px 22px rgba(2, 6, 23, 0.45);
+      animation: goPulse 1.6s ease-in-out infinite;
+      white-space: normal;
+      line-height: 1.05;
+    }
+    #start-modal #start-btn::before {
+      content: '';
+      position: absolute; inset: -9px;
+      border-radius: 50%;
+      border: 2px solid rgba(254, 240, 138, 0.75);
+      animation: goRing 1.6s ease-out infinite;
+      pointer-events: none;
+    }
+    #start-modal #start-btn::after {
+      content: '✦';
+      position: absolute; right: 8px; top: 4px;
+      font-size: 15px; color: #ffffff;
+      text-shadow: 0 0 8px #ffffff;
+      animation: goSpark 1.6s ease-in-out infinite;
+      pointer-events: none;
+    }
+    #start-modal #start-btn:active { transform: translateY(3px) scale(0.97); box-shadow: 0 2px 0 #9a3412, 0 6px 14px rgba(2, 6, 23, 0.45); }
+    #start-modal #start-btn:disabled {
+      background: radial-gradient(circle at 35% 30%, #e2e8f0, #94a3b8 60%, #64748b);
+      box-shadow: 0 4px 0 #334155;
+      text-shadow: none;
+      font-size: 15px;
+      animation: none;
+    }
+    #start-modal #start-btn:disabled::before,
+    #start-modal #start-btn:disabled::after { display: none; }
+    @keyframes goPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05); } }
+    @keyframes goRing { 0% { transform: scale(0.92); opacity: 0.9; } 100% { transform: scale(1.18); opacity: 0; } }
+    @keyframes goSpark { 0%, 100% { opacity: 0.3; transform: scale(0.7) rotate(0deg); } 50% { opacity: 1; transform: scale(1.15) rotate(45deg); } }
+
+    /* 낮은 화면(가로 폰) */
+    /* JS 가 논리 화면 높이로 판단 (세로 폰은 화면을 돌려 쓰므로 미디어쿼리 대신) */
+    body.short-screen {
+      --short: 1;
+    }
+    @media all {
+    body.short-screen #start-modal { padding: 6px 8px; }
+    body.short-screen .lobby-side { gap: 6px; padding: 9px 10px 9px 12px; }
+      body.short-screen #start-modal .tab-btn { padding: 6px 9px; }
+      body.short-screen #start-modal .tab-btn i { font-size: 22px; }
+      body.short-screen #start-modal #start-btn { width: 78px; height: 78px; font-size: 19px; }
+      body.short-screen #start-modal .char-card .face { width: 42px; height: 42px; }
+      body.short-screen #start-modal .char-card { width: 46px; }
+      body.short-screen #start-modal .char-card .face img { --face-top: -11px; width: 80px; height: 100px; }
+    }
   </style>
 </head>
 <body>
@@ -1405,25 +1673,38 @@
 
     <!-- 초슬림 가로 모드 로비 모달 (타이틀 터치 후 표시) -->
     <div class="overlay-modal hidden" id="start-modal">
-      <div class="modal-card">
-        <div class="modal-header">
-          <div class="game-title">🛝 마음대로눈싸움</div>
-          <div class="chip-strip">
-            <span class="info-chip">❄️ 1발 수동장전</span>
-            <span class="info-chip">🛝 무적 엄폐물</span>
-            <span class="info-chip">⚡ 회피 & 한방</span>
+      <div class="modal-card lobby-card">
+        <!-- 왼쪽: 고른 캐릭터를 크게 -->
+        <div class="lobby-hero">
+          <div class="hero-stage">
+            <div class="hero-glow"></div>
+            <div class="hero-shadow"></div>
+            <div class="hero-sprite" id="hero-sprite"></div>
           </div>
+          <div class="hero-name" id="hero-name"></div>
+          <div class="char-desc" id="char-desc"></div>
         </div>
 
-        <div class="tab-row">
-          <button class="tab-btn active" id="tab-solo">🤖 혼자하기 (AI)</button>
-          <button class="tab-btn" id="tab-multi">📡 친구와 멀티 (P2P)</button>
-        </div>
+        <!-- 오른쪽: 모드 / 캐릭터 / 출발 -->
+        <div class="lobby-side">
+          <div class="modal-header">
+            <div class="game-title">🛝 마음대로눈싸움</div>
+            <div class="chip-strip">
+              <span class="info-chip">❄️ 1발 수동장전</span>
+              <span class="info-chip">🛝 무적 엄폐물</span>
+              <span class="info-chip">⚡ 회피 & 한방</span>
+            </div>
+          </div>
 
-        <div class="mode-row" id="rule-select-row">
-          <button class="mode-btn active" data-mode="team">🛡️ 2 vs 2 팀전</button>
-          <button class="mode-btn" data-mode="ffa">⚔️ 4인 개인전</button>
-        </div>
+          <div class="tab-row">
+            <button class="tab-btn active" id="tab-solo"><i>🤖</i><b>혼자하기</b><small>AI와 대결</small></button>
+            <button class="tab-btn" id="tab-multi"><i>📡</i><b>친구와 멀티</b><small>방 코드로 같이</small></button>
+          </div>
+
+          <div class="mode-row" id="rule-select-row">
+            <button class="mode-btn active" data-mode="team"><i>🛡️</i><b>2 vs 2 팀전</b></button>
+            <button class="mode-btn" data-mode="ffa"><i>⚔️</i><b>4인 개인전</b></button>
+          </div>
 
         <div class="multi-box hidden" id="multi-panel">
           <div id="multi-entry-buttons">
@@ -1455,11 +1736,15 @@
           </div>
         </div>
 
-        <div class="char-pick-label">🧒 캐릭터 선택</div>
-        <div class="char-pick-row" id="char-pick-row"></div>
-        <div class="char-desc" id="char-desc"></div>
-
-        <button class="primary-btn" id="start-btn">놀이터 입장하기!</button>
+          <div class="lobby-bottom">
+            <div class="lobby-pick">
+              <div class="char-pick-label">캐릭터 선택</div>
+              <div class="char-pick-row" id="char-pick-row"></div>
+              <div class="start-hint" id="start-hint"></div>
+            </div>
+            <button class="primary-btn" id="start-btn">출발!</button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -1525,6 +1810,7 @@
         appRoot.style.left = '0px';
         appRoot.style.top = '0px';
       }
+      document.body.classList.toggle('short-screen', viewState.logicalH < 372);
 
       if (typeof camera !== 'undefined' && typeof renderer !== 'undefined') {
         camera.aspect = viewState.logicalW / viewState.logicalH;
@@ -2025,6 +2311,7 @@
     // 메인 타이틀 스플래시 터치 -> 초슬림 로비 화면 전환
     const titleSplash = document.getElementById('title-splash');
     const startModal = document.getElementById('start-modal');
+    try { startModal.style.setProperty('--lobby-bg', `url(${document.getElementById('title-bg-img').src})`); } catch (e) {}
 
     // 같은 터치의 뒤이은 click 이 열린 설정 화면 버튼을 누르지 않도록:
     // click 으로 열고, 연 직후 잠깐은 설정 화면 클릭을 무시
@@ -2992,23 +3279,19 @@
 
     function updateStartButtonState() {
       const startBtn = document.getElementById('start-btn');
-      if (!net.isMultiTab) {
-        startBtn.disabled = false;
-        startBtn.textContent = '놀이터 입장하기!';
-        return;
-      }
-      if (!net.active) {
-        startBtn.disabled = true;
-        startBtn.textContent = '방을 만들거나 코드로 참가하세요';
-        return;
-      }
+      const hint = document.getElementById('start-hint');
+      const set = (disabled, label, msg) => {
+        startBtn.disabled = disabled;
+        startBtn.textContent = label;
+        hint.textContent = msg || '';
+      };
+      if (!net.isMultiTab) return set(false, '출발!');
+      if (!net.active) return set(true, '대기', '방을 만들거나 코드로 참가하세요');
       if (net.isHost) {
-        startBtn.disabled = false;
         const humanCount = net.slots.filter((s) => !s.isBot).length;
-        startBtn.textContent = `경기 시작! (${humanCount}명 접속 / 나머지 AI)`;
+        set(false, '출발!', `${humanCount}명 접속 · 나머지는 AI`);
       } else {
-        startBtn.disabled = true;
-        startBtn.textContent = '방장이 시작하기를 기다리는 중...';
+        set(true, '대기', '방장이 시작하기를 기다리는 중...');
       }
     }
 
@@ -5966,30 +6249,61 @@
       if (CHAR_IDS.includes(saved)) state.myCharId = saved;
     } catch (e) {}
 
-    function renderCharPicker() {
+    // 로비 큰 캐릭터: 정면 걷기 시트가 있으면 4칸을 돌려 제자리 걷기
+    const heroAnim = { timer: null, frame: 0, id: null };
+    function renderLobbyHero(pop) {
+      const cd = getCharDef(state.myCharId);
+      const el = document.getElementById('hero-sprite');
+      const sheet = CHAR_WALK[cd.id] && CHAR_WALK[cd.id].front_walk;
+      if (heroAnim.id !== cd.id) {
+        heroAnim.id = cd.id;
+        el.classList.toggle('sheet', !!sheet);
+        el.style.backgroundImage = `url(${sheet || cd.img || drawPlaceholderSprite('front', { coat: 0x38bdf8, hat: 0x0284c7, scarf: 0xfef08a }).toDataURL()})`;
+        heroAnim.frame = 0;
+        el.style.backgroundPosition = '0% 100%';
+      }
+      if (pop) {
+        el.classList.remove('pop');
+        void el.offsetWidth;
+        el.classList.add('pop');
+      }
+      document.getElementById('hero-name').textContent = cd.name;
+      document.getElementById('char-desc').textContent = cd.desc;
+      if (!heroAnim.timer) {
+        heroAnim.timer = setInterval(() => {
+          if (startModal.classList.contains('hidden') || !el.classList.contains('sheet')) return;
+          heroAnim.frame = (heroAnim.frame + 1) % 4;
+          el.style.backgroundPosition = `${(heroAnim.frame * 100) / 3}% 100%`;
+        }, 170);
+      }
+    }
+
+    function renderCharPicker(pop) {
       const row = document.getElementById('char-pick-row');
       row.innerHTML = '';
       CHARACTERS.forEach((c) => {
         const b = document.createElement('button');
         b.className = 'char-card' + (c.id === state.myCharId ? ' active' : '');
+        const face = document.createElement('div');
+        face.className = 'face';
         const img = document.createElement('img');
         img.alt = c.name;
         img.src = c.img || drawPlaceholderSprite('front', { coat: 0x38bdf8, hat: 0x0284c7, scarf: 0xfef08a }).toDataURL();
+        face.appendChild(img);
         const nm = document.createElement('span');
         nm.textContent = c.name;
-        b.append(img, nm);
+        b.append(face, nm);
         b.addEventListener('click', () => selectMyChar(c.id));
         row.appendChild(b);
       });
-      const cd = getCharDef(state.myCharId);
-      document.getElementById('char-desc').textContent = `${cd.name} — ${cd.desc}`;
+      renderLobbyHero(pop);
     }
 
     function selectMyChar(id) {
       if (!CHAR_IDS.includes(id)) return;
       state.myCharId = id;
       try { localStorage.setItem('snowballz_char', id); } catch (e) {}
-      renderCharPicker();
+      renderCharPicker(true);
       if (net.active) {
         if (net.isHost) {
           const s = net.slots.find((x) => x.slot === 0);
