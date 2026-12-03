@@ -584,6 +584,38 @@
       color: #ffffff;
     }
 
+    /* 타겟 전환 버튼 */
+    #target-btn {
+      position: absolute;
+      right: 58px;
+      bottom: 148px;
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      background: #fecaca;
+      border: 3px solid #1e293b;
+      box-shadow: 0 3px 0 #1e293b;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-size: 15px;
+      font-weight: 900;
+      color: #7f1d1d;
+      pointer-events: auto;
+      cursor: pointer;
+    }
+
+    #target-btn span {
+      font-size: 9px;
+    }
+
+    #target-btn.disabled {
+      background: #cbd5e1;
+      color: #475569;
+      opacity: 0.7;
+    }
+
     /* 달리기(순간 가속) 버튼 */
     #sprint-btn {
       position: absolute;
@@ -992,6 +1024,7 @@
       <button id="crouch-btn" aria-label="앉기 엄폐">🛡️<span>숨기</span></button>
       <button id="dodge-btn" aria-label="좌우 회피">⚡<span>회피</span></button>
       <button id="sprint-btn" aria-label="달리기">💨<span>달리기</span></button>
+      <button id="target-btn" aria-label="타겟 전환">🔄<span>타겟</span></button>
 
       <div id="main-action-base">
         <div id="main-action-knob">🎯<span>투척</span></div>
@@ -1004,11 +1037,6 @@
         <span>체력</span>
         <div class="hp-pip active" id="hp-0"></div>
         <div class="hp-pip active" id="hp-1"></div>
-      </div>
-
-      <div class="status-capsule">
-        <span id="ammo-label">눈덩이 준비됨</span>
-        <div class="single-ammo-slot filled" id="single-slot"></div>
       </div>
 
       <div class="status-capsule" id="cover-indicator">
@@ -1379,6 +1407,9 @@
       softLock: true,         // 눈덩이 보유 시 카메라가 가까운 적을 자동 추적
       softLockRange: 26,      // 자동 추적 거리(m)
       softLockResumeMs: 900,  // 화면을 직접 돌린 뒤 자동 추적이 다시 켜지기까지 시간
+      retargetRatio: 0.6,     // 다른 적이 현재 타겟 거리의 60%보다 가까우면 자동 전환
+      retargetDanger: 7,      // 다른 적이 이 거리(m) 안으로 들어오면 자동 전환
+      manualTargetHoldMs: 3000, // 타겟 버튼으로 고른 적은 이 시간 동안 자동 전환하지 않음
     };
 
     const state = {
@@ -1390,6 +1421,7 @@
       cameraShake: 0,
       lockedTarget: null,
       softTarget: null,
+      softManualUntil: 0,
       obstacles: [],   // 절대 파괴되지 않는 놀이터 엄폐물
       characters: [],
       snowballs: [],
@@ -3195,9 +3227,24 @@
       const manualRecently =
         input.camTouch.active || performance.now() - input.lastCamManualAt < PARK.softLockResumeMs;
 
+      const cur = state.softTarget;
+      let wantsRetarget = !isSoftLockValid(player, cur, PARK.softLockRange * 1.2);
+      if (!wantsRetarget && performance.now() > state.softManualUntil) {
+        // 다른 적이 훨씬 가깝거나 바짝 다가오면 자동으로 타겟 전환
+        const curDist = Math.hypot(cur.x - player.x, cur.z - player.z);
+        for (const o of state.characters) {
+          if (o === cur || !isSoftLockValid(player, o, PARK.softLockRange)) continue;
+          const d = Math.hypot(o.x - player.x, o.z - player.z);
+          if (d < curDist * PARK.retargetRatio || (d < PARK.retargetDanger && curDist > PARK.retargetDanger + 2)) {
+            state.softTarget = o;
+            break;
+          }
+        }
+      }
+
       if (!PARK.softLock || player.frozenTimer > 0 || player.ammo <= 0) {
         state.softTarget = null;
-      } else if (!isSoftLockValid(player, state.softTarget, PARK.softLockRange * 1.2)) {
+      } else if (wantsRetarget) {
         // 새 타겟: 화면 앞쪽 반원(±90도) 안의 적 중 가깝고 정면에 가까운 적
         const fwdX = -Math.sin(state.cameraYaw);
         const fwdZ = -Math.cos(state.cameraYaw);
@@ -3231,6 +3278,21 @@
       d = Math.atan2(Math.sin(d), Math.cos(d));
       const rate = input.leftStick.active ? 4.0 : 2.5;
       state.cameraYaw += d * Math.min(1, rate * dt);
+    }
+
+    // 타겟 전환 버튼: 사거리 안의 적을 가까운 순으로 순환 (뒤쪽 적도 포함)
+    function cycleSoftTarget() {
+      const player = getMyChar();
+      if (!player || player.frozenTimer > 0 || player.ammo <= 0) return false;
+      const list = state.characters
+        .filter((o) => isSoftLockValid(player, o, PARK.softLockRange * 1.2))
+        .sort((a, b) => Math.hypot(a.x - player.x, a.z - player.z) - Math.hypot(b.x - player.x, b.z - player.z));
+      if (list.length === 0) return false;
+      const idx = list.indexOf(state.softTarget);
+      state.softTarget = list[(idx + 1) % list.length];
+      state.softManualUntil = performance.now() + PARK.manualTargetHoldMs;
+      input.lastCamManualAt = 0; // 바로 카메라가 새 타겟을 향하도록
+      return true;
     }
 
     function updateGame(dt) {
@@ -3449,6 +3511,17 @@
     const dodgeBtn = document.getElementById('dodge-btn');
     const crouchBtn = document.getElementById('crouch-btn');
     const sprintBtn = document.getElementById('sprint-btn');
+    const targetBtn = document.getElementById('target-btn');
+
+    targetBtn.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      sfx.init();
+      if (!state.running) return;
+      if (cycleSoftTarget()) {
+        const t = state.softTarget;
+        showCalloutPopup(`🎯 ${t.name}`, '#fca5a5');
+      }
+    });
 
     sprintBtn.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
@@ -3474,8 +3547,6 @@
       scoreR: document.getElementById('score-right'),
       hp0: document.getElementById('hp-0'),
       hp1: document.getElementById('hp-1'),
-      slot: document.getElementById('single-slot'),
-      ammoLabel: document.getElementById('ammo-label'),
       packBox: document.getElementById('pack-progress-box'),
       packFill: document.getElementById('pack-bar-fill'),
       cover: document.getElementById('cover-indicator'),
@@ -3750,8 +3821,6 @@
       setClass(hud.hp1, 'active', player.hp >= 2);
 
       const hasAmmo = player.ammo > 0;
-      setClass(hud.slot, 'filled', hasAmmo);
-      setText(hud.ammoLabel, hasAmmo ? '눈덩이 장전됨!' : '엄폐 후 눈 뭉치기!');
 
       if (hasAmmo) {
         setClass(mainActBase, 'pack-mode', false);
@@ -3775,6 +3844,7 @@
       setClass(hud.cover, 'active', player.isCrouching && player.nearCover && player.frozenTimer <= 0);
       setClass(dodgeBtn, 'cooldown', player.dodgeCooldown > 0);
       setClass(sprintBtn, 'active', player.sprintTimer > 0);
+      setClass(targetBtn, 'disabled', player.ammo <= 0 || player.frozenTimer > 0);
       setClass(sprintBtn, 'cooldown', player.sprintTimer <= 0 && player.sprintCooldown > 0);
 
       if (player.frozenTimer > 0) {
