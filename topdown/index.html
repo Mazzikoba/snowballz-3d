@@ -1827,90 +1827,106 @@
 
     const sfx = new SoundFX();
 
-    // ── 경기 중 배경음악 (topdown/bgm.mp3 = Pixabay "Christmas Tune" by twisterium, 반복, 기본 볼륨의 70%) ──
+    // ── 배경음악: 로비(bgm_lobby.mp3) / 경기(bgm.mp3 = Pixabay "Christmas Tune" by twisterium) ──
+    //   둘 다 반복, 기본 볼륨의 70%, 화면 전환 때 서로 크로스페이드
     const BGM_VOLUME = 0.7;
+    const BGM_FILES = { lobby: 'bgm_lobby.mp3', match: 'bgm.mp3' };
     const bgm = {
-      el: null,
-      gain: null,
+      tracks: {},
+      current: null, // 지금 틀고 있는(틀어야 하는) 곡 이름
+      unlocked: false,
       on: (() => { try { return localStorage.getItem('snowballz_music') !== 'off'; } catch (e) { return true; } })(),
-      playing: false,
-      fadeTimer: null,
-      ensure() {
-        if (this.el) return;
-        const el = new Audio('bgm.mp3');
+      track(name) {
+        if (this.tracks[name]) return this.tracks[name];
+        const el = new Audio(BGM_FILES[name]);
         el.loop = true;
         el.preload = 'auto';
-        el.volume = 0;
-        this.el = el;
+        const t = { el, gain: null, fadeTimer: null, stopTimer: null, active: false };
         // iOS 는 audio.volume 을 무시하므로 가능하면 WebAudio 게인으로 볼륨 조절
         try {
           if (sfx.ctx && sfx.ctx.createMediaElementSource) {
             const src = sfx.ctx.createMediaElementSource(el);
-            this.gain = sfx.ctx.createGain();
-            this.gain.gain.value = 0;
-            src.connect(this.gain);
-            this.gain.connect(sfx.ctx.destination);
+            t.gain = sfx.ctx.createGain();
+            t.gain.gain.value = 0;
+            src.connect(t.gain);
+            t.gain.connect(sfx.ctx.destination);
             el.volume = 1;
-          }
-        } catch (e) { this.gain = null; }
+          } else el.volume = 0;
+        } catch (e) { t.gain = null; el.volume = 0; }
+        this.tracks[name] = t;
+        return t;
       },
-      // 첫 터치 때 한 번 재생/정지해서 모바일 자동재생 제한을 풀어둠
-      unlock() {
-        this.ensure();
-        if (this.unlocked) return;
-        this.unlocked = true;
-        const el = this.el;
-        const p = el.play();
-        if (p && p.then) p.then(() => { if (!this.playing) el.pause(); }).catch(() => { this.unlocked = false; });
-      },
-      setLevel(v, sec) {
+      level(t, v, sec) {
         const ctx = sfx.ctx;
-        if (this.gain && ctx) {
-          const g = this.gain.gain;
+        if (t.gain && ctx) {
+          const g = t.gain.gain;
           const now = ctx.currentTime;
           g.cancelScheduledValues(now);
           g.setValueAtTime(g.value, now);
           g.linearRampToValueAtTime(v, now + sec);
-        } else if (this.el) {
-          clearInterval(this.fadeTimer);
-          const from = this.el.volume;
+        } else {
+          clearInterval(t.fadeTimer);
+          const from = t.el.volume;
           const t0 = performance.now();
-          this.fadeTimer = setInterval(() => {
+          t.fadeTimer = setInterval(() => {
             const k = Math.min(1, (performance.now() - t0) / (sec * 1000));
-            this.el.volume = Math.max(0, Math.min(1, from + (v - from) * k));
-            if (k >= 1) clearInterval(this.fadeTimer);
+            t.el.volume = Math.max(0, Math.min(1, from + (v - from) * k));
+            if (k >= 1) clearInterval(t.fadeTimer);
           }, 40);
         }
       },
-      start() {
-        if (!this.on || !sfx.enabled) return;
-        this.ensure();
-        if (sfx.ctx && sfx.ctx.state === 'suspended') sfx.ctx.resume().catch(() => {});
-        clearTimeout(this.stopTimer);
-        this.playing = true;
-        try { this.el.currentTime = 0; } catch (e) {}
-        const p = this.el.play();
-        if (p && p.catch) p.catch(() => { this.playing = false; });
-        this.setLevel(BGM_VOLUME, 1.2);
+      fadeIn(name, sec, restart) {
+        const t = this.track(name);
+        clearTimeout(t.stopTimer);
+        if (restart && !t.active) { try { t.el.currentTime = 0; } catch (e) {} }
+        t.active = true;
+        const p = t.el.play();
+        if (p && p.catch) p.catch(() => { t.active = false; });
+        this.level(t, BGM_VOLUME, sec);
       },
-      stop(sec = 0.8) {
-        if (!this.el || !this.playing) return;
-        this.playing = false;
-        this.setLevel(0, sec);
-        clearTimeout(this.stopTimer);
-        this.stopTimer = setTimeout(() => { if (!this.playing) this.el.pause(); }, sec * 1000 + 60);
+      fadeOut(name, sec) {
+        const t = this.tracks[name];
+        if (!t || !t.active) return;
+        t.active = false;
+        this.level(t, 0, sec);
+        clearTimeout(t.stopTimer);
+        t.stopTimer = setTimeout(() => { if (!t.active) t.el.pause(); }, sec * 1000 + 60);
+      },
+      // 원하는 곡으로 전환 (null = 모두 끄기)
+      play(name, sec = 1.0) {
+        this.current = name;
+        const audible = this.on && sfx.enabled && this.unlocked;
+        if (sfx.ctx && sfx.ctx.state === 'suspended') sfx.ctx.resume().catch(() => {});
+        Object.keys(BGM_FILES).forEach((n) => {
+          if (n !== name || !audible) this.fadeOut(n, sec);
+        });
+        if (name && audible) this.fadeIn(name, sec, name === 'match');
+      },
+      // 첫 터치(사용자 동작) 안에서 호출 → 모바일 자동재생 제한 해제 + 로비 음악 시작
+      unlock() {
+        if (this.unlocked) return;
+        this.unlocked = true;
+        Object.keys(BGM_FILES).forEach((n) => this.track(n));
+        // 경기 음악도 미리 한 번 재생/정지해서 나중에 바로 나오게
+        const m = this.tracks.match;
+        const pm = m.el.play();
+        if (pm && pm.then) pm.then(() => { if (!m.active) m.el.pause(); }).catch(() => {});
+        this.play(state.running ? 'match' : 'lobby', 1.2);
+      },
+      refresh(sec = 0.3) {
+        this.play(this.current || (state.running ? 'match' : 'lobby'), sec);
       },
       setOn(on) {
         this.on = on;
         try { localStorage.setItem('snowballz_music', on ? 'on' : 'off'); } catch (e) {}
-        if (on && state.running) this.start();
-        else if (!on) this.stop(0.3);
+        this.refresh(on ? 0.8 : 0.3);
       },
     };
     document.addEventListener('visibilitychange', () => {
-      if (!bgm.el) return;
-      if (document.visibilityState === 'hidden') bgm.el.pause();
-      else if (bgm.playing) bgm.el.play().catch(() => {});
+      Object.values(bgm.tracks).forEach((t) => {
+        if (document.visibilityState === 'hidden') t.el.pause();
+        else if (t.active) t.el.play().catch(() => {});
+      });
     });
 
     // 메인 타이틀 스플래시 터치 -> 초슬림 로비 화면 전환
@@ -3244,7 +3260,7 @@
           showToast('방장과의 연결이 종료되었습니다.');
           if (state.running) {
             state.running = false;
-            bgm.stop();
+            bgm.play('lobby', 1.2);
             document.body.classList.remove('in-game');
             startModal.classList.remove('hidden');
           }
@@ -5895,7 +5911,7 @@
 
     function startGame(fromNetwork = false) {
       sfx.init();
-      bgm.start();
+      bgm.play('match', 0.9);
 
       if (!fromNetwork) computePicks();
       if (net.active && net.isHost && !fromNetwork) {
@@ -5924,7 +5940,7 @@
 
     function endGame() {
       state.running = false;
-      bgm.stop();
+      bgm.play('lobby', 1.2);
       document.body.classList.remove('in-game');
       aimArcGroup.visible = false;
       softLockMarker.visible = false;
@@ -6071,8 +6087,7 @@
       sfx.init();
       const on = sfx.toggle();
       document.getElementById('sound-btn').textContent = on ? '🔊' : '🔇';
-      if (!on) bgm.stop(0.2);
-      else if (bgm.on && state.running) bgm.start();
+      bgm.refresh(on ? 0.6 : 0.2);
     });
 
     const musicBtn = document.getElementById('music-btn');
