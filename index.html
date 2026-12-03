@@ -194,6 +194,128 @@
       background: #f97316;
     }
 
+    /* 히트 마커 (내가 맞혔을 때) */
+    #hit-marker {
+      position: absolute;
+      top: 44%;
+      left: 50%;
+      width: 64px;
+      height: 64px;
+      transform: translate(-50%, -50%) rotate(45deg);
+      pointer-events: none;
+      z-index: 9;
+      opacity: 0;
+    }
+
+    #hit-marker i {
+      position: absolute;
+      background: #ffffff;
+      box-shadow: 0 0 0 1.5px #0f172a;
+      border-radius: 2px;
+    }
+
+    #hit-marker i:nth-child(1) { left: 29px; top: 0; width: 6px; height: 18px; }
+    #hit-marker i:nth-child(2) { left: 29px; bottom: 0; width: 6px; height: 18px; }
+    #hit-marker i:nth-child(3) { top: 29px; left: 0; width: 18px; height: 6px; }
+    #hit-marker i:nth-child(4) { top: 29px; right: 0; width: 18px; height: 6px; }
+
+    #hit-marker.show {
+      animation: hitMarkerPop 0.32s ease-out forwards;
+    }
+
+    #hit-marker.frozen i {
+      background: #67e8f9;
+    }
+
+    #hit-marker.frozen.show {
+      animation: hitMarkerPopBig 0.5s ease-out forwards;
+    }
+
+    @keyframes hitMarkerPop {
+      0% { opacity: 1; transform: translate(-50%, -50%) rotate(45deg) scale(1.35); }
+      100% { opacity: 0; transform: translate(-50%, -50%) rotate(45deg) scale(0.9); }
+    }
+
+    @keyframes hitMarkerPopBig {
+      0% { opacity: 1; transform: translate(-50%, -50%) rotate(45deg) scale(1.8); }
+      30% { opacity: 1; transform: translate(-50%, -50%) rotate(45deg) scale(1.1); }
+      100% { opacity: 0; transform: translate(-50%, -50%) rotate(45deg) scale(1.0); }
+    }
+
+    /* 피격 화면 (내가 맞았을 때) */
+    #damage-flash {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 7;
+      opacity: 0;
+      background: radial-gradient(ellipse at center, rgba(239, 68, 68, 0) 45%, rgba(220, 38, 38, 0.75) 100%);
+    }
+
+    #damage-flash.frozen {
+      background: radial-gradient(ellipse at center, rgba(103, 232, 249, 0.15) 30%, rgba(14, 165, 233, 0.85) 100%);
+    }
+
+    #damage-flash.show {
+      animation: damageFlash 0.55s ease-out forwards;
+    }
+
+    @keyframes damageFlash {
+      0% { opacity: 1; }
+      100% { opacity: 0; }
+    }
+
+    /* 피격 방향 표시 */
+    .hit-dir {
+      position: absolute;
+      top: 44%;
+      left: 50%;
+      width: 0;
+      height: 0;
+      pointer-events: none;
+      z-index: 9;
+    }
+
+    .hit-dir::before {
+      content: '';
+      position: absolute;
+      left: -34px;
+      top: -118px;
+      width: 68px;
+      height: 26px;
+      border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+      border-top: 7px solid #ef4444;
+      filter: drop-shadow(0 0 6px rgba(239, 68, 68, 0.9));
+      animation: hitDirFade 1.1s ease-out forwards;
+    }
+
+    @keyframes hitDirFade {
+      0% { opacity: 1; }
+      70% { opacity: 0.9; }
+      100% { opacity: 0; }
+    }
+
+    /* 화면 테두리 경고: HP 1일 때 */
+    #low-hp-edge {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 6;
+      opacity: 0;
+      transition: opacity 0.3s;
+      box-shadow: inset 0 0 60px 10px rgba(239, 68, 68, 0.55);
+    }
+
+    #low-hp-edge.active {
+      opacity: 1;
+      animation: lowHpPulse 1.1s ease-in-out infinite;
+    }
+
+    @keyframes lowHpPulse {
+      0%, 100% { opacity: 0.55; }
+      50% { opacity: 1; }
+    }
+
     /* ========================================================================
        3. 인게임 상단 / 하단 HUD
        ======================================================================== */
@@ -1050,6 +1172,10 @@
 
     <!-- 중앙 원형 크로스헤어 -->
     <div id="crosshair"></div>
+    <div id="hit-marker"><i></i><i></i><i></i><i></i></div>
+    <div id="damage-flash"></div>
+    <div id="low-hp-edge"></div>
+    <div id="hit-dir-layer"></div>
 
     <!-- 눈 뭉치기 진행 게이지 -->
     <div id="pack-progress-box">
@@ -1096,7 +1222,7 @@
         <div id="left-stick-knob"></div>
       </div>
 
-      <button id="crouch-btn" aria-label="앉기 엄폐">🛡️<span>숨기</span><i class="key-badge">C</i></button>
+      <button id="crouch-btn" aria-label="앉기 엄폐">🛡️<span>숨기</span><i class="key-badge">Ctrl</i></button>
       <button id="dodge-btn" aria-label="좌우 회피">⚡<span>회피</span><i class="key-badge">Q</i></button>
       <button id="sprint-btn" aria-label="달리기">💨<span>달리기</span><i class="key-badge">Shift</i></button>
       <button id="target-btn" aria-label="타겟 전환">🔄<span>타겟</span><i class="key-badge">E</i></button>
@@ -1110,7 +1236,7 @@
         <b>좌클릭</b> 투척 (길게 = 차지샷)<br />
         탄 없을 때 <b>좌클릭/R 길게</b> 눈 뭉치기<br />
         <b>Shift/Space</b> 달리기 → 한 번 더 점프<br />
-        <b>Q</b> 회피 · <b>C</b> 숨기 · <b>E/Tab</b> 타겟 · <b>Esc</b> 마우스 해제
+        <b>Ctrl/C</b> 숨기 ↔ 서기 · <b>Q</b> 회피 · <b>E/Tab</b> 타겟 · <b>Esc</b> 마우스 해제
       </div>
       <div id="pc-lock-hint">🖱️ 화면을 클릭하면 마우스 조작 시작</div>
     </div>
@@ -1160,7 +1286,7 @@
               </div>
             </div>
             <div class="join-row hidden" id="join-input-row">
-              <input type="tel" id="room-code-input" class="code-input" maxlength="4" placeholder="4자리 코드" />
+              <input type="tel" id="room-code-input" class="code-input" maxlength="6" placeholder="6자리 코드" />
               <button class="sub-btn btn-join" style="flex: 0.55;" id="connect-room-btn">입장</button>
             </div>
           </div>
@@ -1427,6 +1553,71 @@
         } catch (e) {}
       }
 
+      _noise(dur, freq, vol, type = 'bandpass') {
+        const now = this.ctx.currentTime;
+        const len = Math.floor(this.ctx.sampleRate * dur);
+        const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.3));
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = type;
+        filter.frequency.value = freq;
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(vol, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.ctx.destination);
+        src.start(now);
+      }
+
+      _tone(type, f0, f1, dur, vol, delay = 0) {
+        const now = this.ctx.currentTime + delay;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(f0, now);
+        osc.frequency.exponentialRampToValueAtTime(f1, now + dur);
+        gain.gain.setValueAtTime(vol, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + dur + 0.02);
+      }
+
+      // 내가 맞혔을 때: 묵직한 타격음 + 경쾌한 '틱'
+      playHitConfirm(frozen = false) {
+        if (!this.enabled || !this.ctx) return;
+        try {
+          this._noise(0.12, 420, 0.42, 'lowpass');
+          this._tone('square', 1500, 1100, 0.06, 0.09);
+          this._tone('square', 1900, 1500, 0.05, 0.07, 0.05);
+          if (frozen) this._tone('triangle', 2200, 3200, 0.18, 0.08, 0.08);
+        } catch (e) {}
+      }
+
+      // 내가 맞았을 때: 낮고 둔한 충격음
+      playHurt(frozen = false) {
+        if (!this.enabled || !this.ctx) return;
+        try {
+          this._noise(0.22, 260, 0.55, 'lowpass');
+          this._tone('sawtooth', 190, 60, 0.24, 0.16);
+          if (frozen) this._tone('sine', 900, 300, 0.4, 0.12, 0.06);
+        } catch (e) {}
+      }
+
+      // 엄폐로 막혔을 때
+      playBlock() {
+        if (!this.enabled || !this.ctx) return;
+        try {
+          this._noise(0.08, 1200, 0.25);
+          this._tone('triangle', 520, 380, 0.09, 0.12);
+        } catch (e) {}
+      }
+
       playDodge() {
         if (!this.enabled || !this.ctx) return;
         try {
@@ -1510,6 +1701,7 @@
       cameraPitch: 0.22,
       cameraShake: 0,
       lockedTarget: null,
+      hitStop: 0,
       softTarget: null,
       softManualUntil: 0,
       obstacles: [],   // 절대 파괴되지 않는 놀이터 엄폐물
@@ -2018,12 +2210,14 @@
       baseRing.position.y = 0.06;
       root.add(baseRing);
 
-      return { root, bodyPivot, handBall, iceBlock, baseRing };
+      // 피격 시 몸이 하얗게 번쩍이는 효과용 머티리얼 목록
+      const flashMats = [torso.material, head.material, hat.material, scarf.material];
+      return { root, bodyPivot, handBall, iceBlock, baseRing, flashMats };
     }
 
     /**
      * ============================================================================
-     * 5. PeerJS WebRTC P2P 멀티플레이어 (4자리 방 코드)
+     * 5. PeerJS WebRTC P2P 멀티플레이어 (6자리 방 코드)
      * ============================================================================
      */
     const net = {
@@ -2038,13 +2232,15 @@
       remoteInputs: new Map(),
       slots: [],
       syncAccum: 0,
+      lastSnapAt: 0,
+      endWait: 0,
       pingTimer: 0,
       pingMs: 0,
     };
 
     function getPlayerNick() {
       const val = document.getElementById('nickname-input').value.trim();
-      return val || '플레이어';
+      return (val || '플레이어').slice(0, 8);
     }
 
     function getMyChar() {
@@ -2107,7 +2303,12 @@
         if (slotData) {
           const isMe = i === net.mySlot ? ' (나)' : '';
           const crown = i === 0 ? '👑 ' : '🛝 ';
-          div.innerHTML = `<span>${crown}${teamTag}${slotData.name}${isMe}</span><span style="color:#0284c7;">준비 완료</span>`;
+          const l = document.createElement('span');
+          l.textContent = `${crown}${teamTag}${slotData.name}${isMe}`;
+          const r = document.createElement('span');
+          r.style.color = '#0284c7';
+          r.textContent = '준비 완료';
+          div.append(l, r);
         } else {
           div.innerHTML = `<span style="color:#64748b;">🤖 ${teamTag}${botNames[i - 1] || 'AI 봇'}</span><span style="color:#94a3b8;">자동 채움</span>`;
         }
@@ -2132,7 +2333,7 @@
       sfx.init();
       cleanupNetwork();
 
-      const code = String(Math.floor(1000 + Math.random() * 9000));
+      const code = String(Math.floor(100000 + Math.random() * 900000));
       const peerId = `snowballz-gwell-${code}`;
       const btn = document.getElementById('create-room-btn');
       btn.textContent = '생성 중...';
@@ -2181,7 +2382,8 @@
           const slotIdx = conn._assignedSlot;
 
           if (data.type === 'JOIN_REQ') {
-            const safeName = String(data.name || '친구').slice(0, 8);
+            if (net.slots.some((x) => x.slot === slotIdx)) return; // 중복 입장 방지
+            const safeName = String(data.name || '친구').replace(/[<>]/g, '').slice(0, 8);
             net.slots.push({ slot: slotIdx, peerId: conn.peer, name: safeName, isBot: false });
             net.slots.sort((a, b) => a.slot - b.slot);
             conn.send({ type: 'WELCOME', slot: slotIdx, mode: state.mode, slots: net.slots });
@@ -2250,8 +2452,8 @@
 
     function joinP2PRoom() {
       const code = document.getElementById('room-code-input').value.trim();
-      if (code.length !== 4) {
-        showToast('4자리 방 코드를 입력해주세요.');
+      if (!/^\d{6}$/.test(code)) {
+        showToast('6자리 방 코드를 입력해주세요.');
         return;
       }
       if (typeof Peer === 'undefined') {
@@ -2269,7 +2471,8 @@
       net.peer = peer;
 
       peer.on('open', () => {
-        const conn = peer.connect(`snowballz-gwell-${code}`, { reliable: false });
+        // [안정성] 시작/종료/입장 메시지가 유실되지 않도록 신뢰(reliable) 채널 사용
+        const conn = peer.connect(`snowballz-gwell-${code}`, { reliable: true });
         net.hostConn = conn;
 
         const timeout = setTimeout(() => {
@@ -2340,6 +2543,10 @@
               });
             }
             endGame();
+          } else if (data.type === 'HIT_FX') {
+            const v = state.characters[data.v];
+            const a = state.characters[data.a];
+            if (v && a && state.running) onHitEvent(v, a, Boolean(data.f), Boolean(data.b), Boolean(data.c), Number(data.s) || 0);
           } else if (data.type === 'PONG') {
             net.pingMs = Math.max(1, Math.round(performance.now() - data.t));
             document.getElementById('ping-badge').textContent = `📶 ${net.pingMs}ms`;
@@ -2387,6 +2594,7 @@
 
     function applyHostSnapshot(snap) {
       if (!state.running) return;
+      net.lastSnapAt = performance.now();
       state.timeLeft = snap.t;
 
       if (Array.isArray(snap.c)) {
@@ -2409,11 +2617,6 @@
             ch.netTargetZ = hz;
             ch.yaw = hyaw;
             ch.isCrouching = Boolean(hCrouch);
-          }
-
-          if (ch.frozenTimer <= 0 && hFrozen > 0 && idx === net.mySlot) {
-            sfx.playFreezeChime();
-            state.cameraShake = 0.45;
           }
 
           ch.hp = hHp;
@@ -2820,6 +3023,112 @@
       return true;
     }
 
+    /**
+     * ============================================================================
+     * 7-B. 타격감 / 피격 피드백 (모든 기기에서 동일하게 실행, 멀티는 HIT_FX 로 전달)
+     * ============================================================================
+     */
+    const hitMarkerEl = document.getElementById('hit-marker');
+    const damageFlashEl = document.getElementById('damage-flash');
+    const hitDirLayer = document.getElementById('hit-dir-layer');
+
+    function restartAnim(el, cls, extraCls, on) {
+      el.classList.remove('show');
+      el.classList.toggle(extraCls, on);
+      void el.offsetWidth; // 애니메이션 재시작
+      el.classList.add(cls);
+    }
+
+    function vibrate(pattern) {
+      try {
+        if (navigator.vibrate) navigator.vibrate(pattern);
+      } catch (e) {}
+    }
+
+    function flashCharacter(ch, dur = 0.14) {
+      if (!ch || !ch.visual || !ch.visual.flashMats) return;
+      ch.hitFlash = dur;
+      ch.visual.flashMats.forEach((m) => {
+        if (m.emissive) m.emissive.setHex(0xffffff);
+      });
+    }
+
+    function showHitDirection(attacker, player) {
+      if (!attacker || !player) return;
+      const ang = Math.atan2(-(attacker.x - player.x), -(attacker.z - player.z));
+      let rel = ang - state.cameraYaw;
+      rel = Math.atan2(Math.sin(rel), Math.cos(rel));
+      const el = document.createElement('div');
+      el.className = 'hit-dir';
+      el.style.transform = `rotate(${(-rel * 180) / Math.PI}deg)`;
+      hitDirLayer.appendChild(el);
+      setTimeout(() => el.remove(), 1150);
+    }
+
+    // victim/attacker: 캐릭터, frozen: 이번 피격으로 얼었는지, blocked: 엄폐로 막혔는지
+    function onHitEvent(victim, attacker, frozen, blocked, charged, streak) {
+      if (!victim || !attacker) return;
+
+      if (!blocked) {
+        flashCharacter(victim, frozen ? 0.22 : 0.14);
+        spawnSnowBurst3D(victim.x, 1.1 + (victim.y || 0), victim.z, frozen ? 0x67e8f9 : 0xffffff, frozen ? 22 : 14, 7.0);
+      }
+
+      // ── 내가 맞혔을 때 ──
+      if (attacker.isPlayer && victim !== attacker) {
+        if (blocked) {
+          sfx.playBlock();
+          showCalloutPopup('🛡️ 엄폐에 막힘!', '#cbd5e1');
+        } else {
+          sfx.playHitConfirm(frozen);
+          restartAnim(hitMarkerEl, 'show', 'frozen', frozen);
+          vibrate(frozen ? [35, 40, 70] : 30);
+          state.cameraShake = Math.max(state.cameraShake, frozen ? 0.3 : 0.14);
+          if (!net.active) state.hitStop = frozen ? 0.11 : 0.06;
+          if (frozen) {
+            const label =
+              streak >= 3 ? '🔥 TRIPLE HIT!' : streak === 2 ? '⚡ DOUBLE HIT!' : charged ? '🎯 ONE SHOT!' : '❄️ FROZEN!';
+            showCalloutPopup(label, charged || streak >= 2 ? '#fde047' : '#38bdf8');
+          } else {
+            showCalloutPopup('💥 HIT!', '#ffffff');
+          }
+        }
+      }
+
+      // ── 내가 맞았을 때 ──
+      if (victim.isPlayer) {
+        if (blocked) {
+          sfx.playBlock();
+          showCalloutPopup('🛡️ 방어 성공!', '#bae6fd');
+          showHitDirection(attacker, victim);
+        } else {
+          sfx.playHurt(frozen);
+          restartAnim(damageFlashEl, 'show', 'frozen', frozen);
+          showHitDirection(attacker, victim);
+          vibrate(frozen ? [90, 50, 140] : 80);
+          state.cameraShake = Math.max(state.cameraShake, frozen ? 0.75 : 0.5);
+          if (!net.active) state.hitStop = frozen ? 0.12 : 0.05;
+          showCalloutPopup(frozen ? '🥶 얼었다!' : '💢 맞았다! 숨어!', frozen ? '#67e8f9' : '#fca5a5');
+        }
+      }
+    }
+
+    function emitHitEvent(victim, attacker, frozen, blocked, charged) {
+      const streak = attacker ? attacker.streak || 0 : 0;
+      onHitEvent(victim, attacker, frozen, blocked, charged, streak);
+      if (net.active && net.isHost) {
+        broadcastFromHost({
+          type: 'HIT_FX',
+          v: victim.slot,
+          a: attacker.slot,
+          f: frozen ? 1 : 0,
+          b: blocked ? 1 : 0,
+          c: charged ? 1 : 0,
+          s: streak,
+        });
+      }
+    }
+
     function handleSnowballHit(sb, hitChar = null, hitObstacle = null) {
       const pos = sb.mesh.position;
       spawnSnowBurst3D(pos.x, Math.max(0.3, pos.y), pos.z, 0xffffff, sb.isCharged ? 18 : 12, 5.5);
@@ -2840,6 +3149,7 @@
         const coverY = hitChar.isHuman ? PARK.coverMaxHitY : PARK.botCoverMaxHitY;
         if (hitChar.isCrouching && hitChar.nearCover && (hitChar.y || 0) <= 0.001 && pos.y < coverY) {
           spawnSnowBurst3D(pos.x, pos.y, pos.z, 0xbae6fd, 10, 4.0);
+          emitHitEvent(hitChar, sb.owner, false, true, sb.isCharged);
           return;
         }
 
@@ -2858,32 +3168,10 @@
           sb.owner.streak = sb.owner.streakTimer > 0 ? sb.owner.streak + 1 : 1;
           sb.owner.streakTimer = 5.5;
 
-          spawnSnowBurst3D(hitChar.x, 1.0, hitChar.z, 0x67e8f9, 22, 7.5);
-
-          if (sb.owner.isPlayer) {
-            sfx.playFreezeChime();
-            state.cameraShake = Math.max(state.cameraShake, 0.35);
-            const label =
-              sb.owner.streak >= 3
-                ? '🔥 TRIPLE HIT!'
-                : sb.owner.streak === 2
-                ? '⚡ DOUBLE HIT!'
-                : sb.isCharged
-                ? '🎯 ONE SHOT!'
-                : '❄️ FROZEN!';
-            showCalloutPopup(label, sb.isCharged || sb.owner.streak >= 2 ? '#fde047' : '#38bdf8');
-          } else if (hitChar.isPlayer) {
-            sfx.playFreezeChime();
-            state.cameraShake = 0.45;
-          }
+          emitHitEvent(hitChar, sb.owner, true, false, sb.isCharged);
         } else {
           hitChar.invulnTimer = 0.45;
-          if (sb.owner.isPlayer) {
-            showCalloutPopup('💥 HIT! (-1 HP)', '#bae6fd');
-          } else if (hitChar.isPlayer) {
-            state.cameraShake = 0.25;
-            showCalloutPopup('⚠️ 피격! 엄폐물로 숨으세요!', '#fca5a5');
-          }
+          emitHitEvent(hitChar, sb.owner, false, false, sb.isCharged);
         }
       }
     }
@@ -3207,6 +3495,10 @@
       }
 
       const vis = char.visual;
+      if (char.hitFlash > 0) {
+        char.hitFlash -= dt;
+        if (char.hitFlash <= 0 && vis.flashMats) vis.flashMats.forEach((m) => m.emissive && m.emissive.setHex(0x000000));
+      }
       vis.root.position.set(char.x, char.y, char.z);
       vis.root.rotation.y = char.yaw;
 
@@ -3477,6 +3769,17 @@
         }
       }
 
+      // [안정성] 참가자: 종료 메시지가 오지 않거나 방장이 응답하지 않으면 스스로 경기 종료
+      if (!isAuthority) {
+        if (state.timeLeft <= 0.15) net.endWait += dt;
+        const silentMs = net.lastSnapAt ? performance.now() - net.lastSnapAt : 0;
+        if (net.endWait > 3 || silentMs > 8000) {
+          if (silentMs > 8000) showToast('방장 응답이 없어 경기를 종료합니다.');
+          endGame();
+          return;
+        }
+      }
+
       const player = getMyChar();
       if (player) updateSoftLock(player, dt);
 
@@ -3539,72 +3842,78 @@
         const sb = state.snowballs[i];
         const pos = sb.mesh.position;
 
-        const ht = sb.homingTarget;
-        if (ht && ht.frozenTimer <= 0) {
-          const hdx = ht.x - pos.x;
-          const hdz = ht.z - pos.z;
-          if (Math.hypot(hdx, hdz) > 0.4) {
-            const sp = Math.hypot(sb.vx, sb.vz);
-            const cur = Math.atan2(sb.vx, sb.vz);
-            let dAng = Math.atan2(hdx, hdz) - cur;
-            dAng = Math.atan2(Math.sin(dAng), Math.cos(dAng));
-            if (Math.abs(dAng) < 1.2) {
-              const maxT = PARK.homingTurnRate * dt;
-              const na = cur + Math.max(-maxT, Math.min(maxT, dAng));
-              sb.vx = Math.sin(na) * sp;
-              sb.vz = Math.cos(na) * sp;
-            }
-          }
-        }
-        pos.x += sb.vx * dt;
-        pos.y += sb.vy * dt;
-        pos.z += sb.vz * dt;
-        sb.vy -= PARK.gravity * dt;
-
+        // [버그 수정] 프레임이 떨어져도 관통하지 않도록 이동을 잘게 나눠 충돌 검사 (서브스텝)
+        const sbSpeed = Math.hypot(sb.vx, sb.vy, sb.vz);
+        const steps = Math.max(1, Math.min(8, Math.ceil((sbSpeed * dt) / 0.3)));
+        const sdt = dt / steps;
         let hit = false;
-
-        // [수정] 숨어 있는 엄폐물에 내 눈덩이가 바로 막히지 않도록, 출발 직후 일정 거리는 엄폐물 충돌 무시
-        const traveled = Math.hypot(pos.x - sb.startX, pos.z - sb.startZ);
-        for (const obs of state.obstacles) {
-          if (traveled < PARK.ownCoverClear) break;
-          if (pos.y <= obs.height) {
-            if (obs.type === 'circle') {
-              if (Math.hypot(pos.x - obs.x, pos.z - obs.z) < obs.r + sb.radius) {
-                handleSnowballHit(sb, null, obs);
-                hit = true;
-                break;
+        for (let step = 0; step < steps && !hit; step++) {
+          const ht = sb.homingTarget;
+          if (ht && ht.frozenTimer <= 0) {
+            const hdx = ht.x - pos.x;
+            const hdz = ht.z - pos.z;
+            if (Math.hypot(hdx, hdz) > 0.4) {
+              const sp = Math.hypot(sb.vx, sb.vz);
+              const cur = Math.atan2(sb.vx, sb.vz);
+              let dAng = Math.atan2(hdx, hdz) - cur;
+              dAng = Math.atan2(Math.sin(dAng), Math.cos(dAng));
+              if (Math.abs(dAng) < 1.2) {
+                const maxT = PARK.homingTurnRate * sdt;
+                const na = cur + Math.max(-maxT, Math.min(maxT, dAng));
+                sb.vx = Math.sin(na) * sp;
+                sb.vz = Math.cos(na) * sp;
               }
-            } else {
-              if (Math.abs(pos.x - obs.x) < obs.hw + sb.radius && Math.abs(pos.z - obs.z) < obs.hd + sb.radius) {
-                handleSnowballHit(sb, null, obs);
+            }
+          }
+          pos.x += sb.vx * sdt;
+          pos.y += sb.vy * sdt;
+          pos.z += sb.vz * sdt;
+          sb.vy -= PARK.gravity * sdt;
+
+
+          // [수정] 숨어 있는 엄폐물에 내 눈덩이가 바로 막히지 않도록, 출발 직후 일정 거리는 엄폐물 충돌 무시
+          const traveled = Math.hypot(pos.x - sb.startX, pos.z - sb.startZ);
+          for (const obs of state.obstacles) {
+            if (traveled < PARK.ownCoverClear) break;
+            if (pos.y <= obs.height) {
+              if (obs.type === 'circle') {
+                if (Math.hypot(pos.x - obs.x, pos.z - obs.z) < obs.r + sb.radius) {
+                  handleSnowballHit(sb, null, obs);
+                  hit = true;
+                  break;
+                }
+              } else {
+                if (Math.abs(pos.x - obs.x) < obs.hw + sb.radius && Math.abs(pos.z - obs.z) < obs.hd + sb.radius) {
+                  handleSnowballHit(sb, null, obs);
+                  hit = true;
+                  break;
+                }
+              }
+            }
+          }
+
+          if (!hit) {
+            const human = sb.owner.isHuman;
+            for (const ch of state.characters) {
+              if (ch === sb.owner) continue;
+              if (state.mode === 'team' && ch.team === sb.team) continue;
+              if (ch.frozenTimer > 0 || ch.invulnTimer > 0) continue;
+              const relY = pos.y - (ch.y || 0);
+              if (relY < (human ? -0.1 : 0.1) || relY > (human ? PARK.humanHitMaxY : 2.1)) continue;
+
+              const bonus = human ? PARK.humanHitBonus : 0;
+              if (Math.hypot(pos.x - ch.x, pos.z - ch.z) < ch.r + sb.radius + bonus) {
+                handleSnowballHit(sb, ch, null);
                 hit = true;
                 break;
               }
             }
           }
-        }
 
-        if (!hit) {
-          const human = sb.owner.isHuman;
-          for (const ch of state.characters) {
-            if (ch === sb.owner) continue;
-            if (state.mode === 'team' && ch.team === sb.team) continue;
-            if (ch.frozenTimer > 0 || ch.invulnTimer > 0) continue;
-            const relY = pos.y - (ch.y || 0);
-            if (relY < (human ? -0.1 : 0.1) || relY > (human ? PARK.humanHitMaxY : 2.1)) continue;
-
-            const bonus = human ? PARK.humanHitBonus : 0;
-            if (Math.hypot(pos.x - ch.x, pos.z - ch.z) < ch.r + sb.radius + bonus) {
-              handleSnowballHit(sb, ch, null);
-              hit = true;
-              break;
-            }
+          if (!hit && pos.y <= 0.15) {
+            handleSnowballHit(sb, null, null);
+            hit = true;
           }
-        }
-
-        if (!hit && pos.y <= 0.15) {
-          handleSnowballHit(sb, null, null);
-          hit = true;
         }
 
         if (hit) {
@@ -3734,6 +4043,7 @@
 
     // [최적화] HUD DOM 캐싱 & 값이 바뀔 때만 DOM 쓰기 (매 프레임 getElementById/innerHTML 제거)
     const _camTarget = new THREE.Vector3();
+    const lowHpEdge = document.getElementById('low-hp-edge');
     const hud = {
       crosshair: document.getElementById('crosshair'),
       timer: document.getElementById('timer-box'),
@@ -4048,7 +4358,7 @@
       keys.add(code);
       if (code === 'ShiftLeft' || code === 'ShiftRight' || code === 'Space') pressSprint();
       else if (code === 'KeyQ') pressDodge();
-      else if (code === 'KeyC' || code === 'ControlLeft') toggleCrouch();
+      else if (code === 'KeyC' || code === 'ControlLeft' || code === 'ControlRight') toggleCrouch(); // 누를 때마다 숨기 ↔ 서기
       else if (code === 'KeyE' || code === 'Tab') pressTarget();
       else if (code === 'KeyR') {
         const p = getMyChar();
@@ -4169,6 +4479,7 @@
       }
 
       // 실제로 눈덩이를 막아주는 상태(앉기 + 엄폐물 근처)일 때만 '엄폐 중' 표시
+      setClass(lowHpEdge, 'active', player.hp === 1 && player.frozenTimer <= 0);
       setClass(hud.cover, 'active', player.isCrouching && player.nearCover && player.frozenTimer <= 0);
       setClass(dodgeBtn, 'cooldown', player.dodgeCooldown > 0);
       setClass(sprintBtn, 'active', player.sprintTimer > 0);
@@ -4198,6 +4509,8 @@
       clearAllDynamicFx();
 
       state.running = true;
+      net.lastSnapAt = 0;
+      net.endWait = 0;
       document.body.classList.add('in-game');
       state.timeLeft = PARK.matchDuration;
       input.manualCrouch = false;
@@ -4235,7 +4548,12 @@
         row.className = `score-row ${ch.isPlayer ? 'player-row' : ''}`;
         const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : '❄️';
         const tag = state.mode === 'team' ? `[${ch.team}] ` : '';
-        row.innerHTML = `<span>${medal} ${tag}${ch.name}</span><span>❄️ ${ch.kills} HIT</span>`;
+        // [보안] 닉네임은 textContent 로만 표시
+        const l = document.createElement('span');
+        l.textContent = `${medal} ${tag}${ch.name}`;
+        const r = document.createElement('span');
+        r.textContent = `❄️ ${ch.kills} HIT`;
+        row.append(l, r);
         board.appendChild(row);
       });
 
@@ -4245,8 +4563,9 @@
       if (state.mode === 'team') {
         const blue = state.characters.filter((c) => c.team === 'BLUE').reduce((a, c) => a + c.kills, 0);
         const red = state.characters.filter((c) => c.team === 'RED').reduce((a, c) => a + c.kills, 0);
-        const won = (player ? player.team : 'BLUE') === 'BLUE' ? blue >= red : red >= blue;
-        titleEl.textContent = won ? '🏆 VICTORY!' : '❄️ DEFEAT!';
+        const myTeam = player ? player.team : 'BLUE';
+        const won = myTeam === 'BLUE' ? blue > red : red > blue;
+        titleEl.textContent = blue === red ? '🤝 DRAW!' : won ? '🏆 VICTORY!' : '❄️ DEFEAT!';
         subEl.textContent = `최종 놀이터 스코어 BLUE ${blue} : ${red} RED`;
       } else {
         const won = sorted[0] && sorted[0].isPlayer;
@@ -4350,7 +4669,13 @@
       posAttr.needsUpdate = true;
 
       if (state.running) {
-        updateGame(dt);
+        // 히트스톱: 타격 순간 아주 짧게 게임을 느리게 (솔로 전용)
+        let gdt = dt;
+        if (state.hitStop > 0) {
+          state.hitStop -= dt;
+          gdt = dt * 0.12;
+        }
+        updateGame(gdt);
       } else {
         const t = timestamp * 0.00022;
         camera.position.set(Math.sin(t) * 23, 12, Math.cos(t) * 26);
