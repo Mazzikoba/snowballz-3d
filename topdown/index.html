@@ -393,7 +393,8 @@
       to { transform: scale(1.08); }
     }
 
-    #sound-btn {
+    #sound-btn,
+    #music-btn {
       pointer-events: auto;
       cursor: pointer;
       background: #ffffff;
@@ -1360,6 +1361,7 @@
 
       <div class="hud-row">
         <div class="hud-pill" id="ping-badge" style="display:none; font-size:11px;">📶 24ms</div>
+        <button id="music-btn" aria-label="배경음악 켜기/끄기">🎵</button>
         <button id="sound-btn" aria-label="사운드 전환">🔊</button>
       </div>
     </div>
@@ -1825,6 +1827,92 @@
 
     const sfx = new SoundFX();
 
+    // ── 경기 중 배경음악 (topdown/bgm.mp3 = Pixabay "Christmas Tune" by twisterium, 반복, 기본 볼륨의 70%) ──
+    const BGM_VOLUME = 0.7;
+    const bgm = {
+      el: null,
+      gain: null,
+      on: (() => { try { return localStorage.getItem('snowballz_music') !== 'off'; } catch (e) { return true; } })(),
+      playing: false,
+      fadeTimer: null,
+      ensure() {
+        if (this.el) return;
+        const el = new Audio('bgm.mp3');
+        el.loop = true;
+        el.preload = 'auto';
+        el.volume = 0;
+        this.el = el;
+        // iOS 는 audio.volume 을 무시하므로 가능하면 WebAudio 게인으로 볼륨 조절
+        try {
+          if (sfx.ctx && sfx.ctx.createMediaElementSource) {
+            const src = sfx.ctx.createMediaElementSource(el);
+            this.gain = sfx.ctx.createGain();
+            this.gain.gain.value = 0;
+            src.connect(this.gain);
+            this.gain.connect(sfx.ctx.destination);
+            el.volume = 1;
+          }
+        } catch (e) { this.gain = null; }
+      },
+      // 첫 터치 때 한 번 재생/정지해서 모바일 자동재생 제한을 풀어둠
+      unlock() {
+        this.ensure();
+        if (this.unlocked) return;
+        this.unlocked = true;
+        const el = this.el;
+        const p = el.play();
+        if (p && p.then) p.then(() => { if (!this.playing) el.pause(); }).catch(() => { this.unlocked = false; });
+      },
+      setLevel(v, sec) {
+        const ctx = sfx.ctx;
+        if (this.gain && ctx) {
+          const g = this.gain.gain;
+          const now = ctx.currentTime;
+          g.cancelScheduledValues(now);
+          g.setValueAtTime(g.value, now);
+          g.linearRampToValueAtTime(v, now + sec);
+        } else if (this.el) {
+          clearInterval(this.fadeTimer);
+          const from = this.el.volume;
+          const t0 = performance.now();
+          this.fadeTimer = setInterval(() => {
+            const k = Math.min(1, (performance.now() - t0) / (sec * 1000));
+            this.el.volume = Math.max(0, Math.min(1, from + (v - from) * k));
+            if (k >= 1) clearInterval(this.fadeTimer);
+          }, 40);
+        }
+      },
+      start() {
+        if (!this.on || !sfx.enabled) return;
+        this.ensure();
+        if (sfx.ctx && sfx.ctx.state === 'suspended') sfx.ctx.resume().catch(() => {});
+        clearTimeout(this.stopTimer);
+        this.playing = true;
+        try { this.el.currentTime = 0; } catch (e) {}
+        const p = this.el.play();
+        if (p && p.catch) p.catch(() => { this.playing = false; });
+        this.setLevel(BGM_VOLUME, 1.2);
+      },
+      stop(sec = 0.8) {
+        if (!this.el || !this.playing) return;
+        this.playing = false;
+        this.setLevel(0, sec);
+        clearTimeout(this.stopTimer);
+        this.stopTimer = setTimeout(() => { if (!this.playing) this.el.pause(); }, sec * 1000 + 60);
+      },
+      setOn(on) {
+        this.on = on;
+        try { localStorage.setItem('snowballz_music', on ? 'on' : 'off'); } catch (e) {}
+        if (on && state.running) this.start();
+        else if (!on) this.stop(0.3);
+      },
+    };
+    document.addEventListener('visibilitychange', () => {
+      if (!bgm.el) return;
+      if (document.visibilityState === 'hidden') bgm.el.pause();
+      else if (bgm.playing) bgm.el.play().catch(() => {});
+    });
+
     // 메인 타이틀 스플래시 터치 -> 초슬림 로비 화면 전환
     const titleSplash = document.getElementById('title-splash');
     const startModal = document.getElementById('start-modal');
@@ -1841,6 +1929,7 @@
       e.preventDefault();
       lobbyOpenedAt = performance.now();
       sfx.init();
+      bgm.unlock();
       sfx.playStartChime();
       titleSplash.classList.add('fade-out');
       startModal.classList.remove('hidden');
@@ -3155,6 +3244,7 @@
           showToast('방장과의 연결이 종료되었습니다.');
           if (state.running) {
             state.running = false;
+            bgm.stop();
             document.body.classList.remove('in-game');
             startModal.classList.remove('hidden');
           }
@@ -5805,6 +5895,7 @@
 
     function startGame(fromNetwork = false) {
       sfx.init();
+      bgm.start();
 
       if (!fromNetwork) computePicks();
       if (net.active && net.isHost && !fromNetwork) {
@@ -5833,6 +5924,7 @@
 
     function endGame() {
       state.running = false;
+      bgm.stop();
       document.body.classList.remove('in-game');
       aimArcGroup.visible = false;
       softLockMarker.visible = false;
@@ -5979,6 +6071,20 @@
       sfx.init();
       const on = sfx.toggle();
       document.getElementById('sound-btn').textContent = on ? '🔊' : '🔇';
+      if (!on) bgm.stop(0.2);
+      else if (bgm.on && state.running) bgm.start();
+    });
+
+    const musicBtn = document.getElementById('music-btn');
+    const paintMusicBtn = () => {
+      musicBtn.style.opacity = bgm.on ? '1' : '0.45';
+      musicBtn.style.textDecoration = bgm.on ? 'none' : 'line-through';
+    };
+    paintMusicBtn();
+    musicBtn.addEventListener('click', () => {
+      sfx.init();
+      bgm.setOn(!bgm.on);
+      paintMusicBtn();
     });
 
     window.addEventListener('resize', applyLandscapeViewport);
