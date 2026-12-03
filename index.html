@@ -1362,7 +1362,7 @@
       gravity: 19.5,
       matchDuration: 90,
       maxAmmo: 1,       // 단발 보유 (최대 1개)
-      packDuration: 1.3,// 눈 뭉치기 소요 시간 (1.3초)
+      packDuration: 0.75,// 눈 뭉치기 소요 시간 (기존 1.3초 → 0.75초)
       minRange: 4.5,
       maxRange: 25.0,
       // [난이도/조작 튜닝]
@@ -1373,7 +1373,12 @@
       sprintSpeedMul: 1.6,    // 달리기 최고 속도 배율
       assistAngle: 0.26,      // 드래그 조준 보정 각도 범위 (약 15도)
       assistStrength: 0.45,   // 드래그 조준 보정 강도 (0~1)
-      humanHitBonus: 0.15,    // 사람이 던진 눈덩이 판정 반경 보너스(m)
+      humanHitBonus: 0.25,    // 사람이 던진 눈덩이 판정 반경 보너스(m) (기존 0.15)
+      flightScale: 0.85,      // 눈덩이 비행 시간 배율 (낮을수록 빨리 날아가 맞추기 쉬움)
+      ownCoverClear: 2.2,     // 던진 직후 이 거리(m)까지는 엄폐물 충돌 무시 (내 앞 엄폐물 너머로 던지기)
+      softLock: true,         // 눈덩이 보유 시 카메라가 가까운 적을 자동 추적
+      softLockRange: 26,      // 자동 추적 거리(m)
+      softLockResumeMs: 900,  // 화면을 직접 돌린 뒤 자동 추적이 다시 켜지기까지 시간
     };
 
     const state = {
@@ -1384,6 +1389,7 @@
       cameraPitch: 0.22,
       cameraShake: 0,
       lockedTarget: null,
+      softTarget: null,
       obstacles: [],   // 절대 파괴되지 않는 놀이터 엄폐물
       characters: [],
       snowballs: [],
@@ -1395,6 +1401,7 @@
     const input = {
       leftStick: { active: false, id: null, startX: 0, startY: 0, dx: 0, dy: 0 },
       camTouch: { active: false, id: null, lastX: 0, lastY: 0 },
+      lastCamManualAt: 0,
       manualCrouch: false,
       mainAction: {
         active: false,
@@ -2574,9 +2581,11 @@
     // 예상 비행 시간 기반 리드(이동 예측) 계산
     function estimateFlightTime(dist, isAuto, isCharged) {
       const d = Math.min(PARK.maxRange, Math.max(PARK.minRange, dist));
-      if (isCharged) return Math.max(0.32, Math.min(0.68, (d / PARK.maxRange) * 0.68));
-      if (isAuto) return Math.max(0.36, Math.min(0.75, (d / PARK.maxRange) * 0.75));
-      return 0.44 + (d / PARK.maxRange) * 0.46;
+      let t;
+      if (isCharged) t = Math.max(0.32, Math.min(0.68, (d / PARK.maxRange) * 0.68));
+      else if (isAuto) t = Math.max(0.36, Math.min(0.75, (d / PARK.maxRange) * 0.75));
+      else t = 0.44 + (d / PARK.maxRange) * 0.46;
+      return t * PARK.flightScale;
     }
 
     function predictTargetPos(shooter, target, isAuto, isCharged, leadFactor = 0.85) {
@@ -2599,11 +2608,7 @@
       const baseYaw = Math.atan2(-dx, -dz);
       shooter.yaw = baseYaw;
 
-      const flightTime = isCharged
-        ? Math.max(0.32, Math.min(0.68, (dist / PARK.maxRange) * 0.68))
-        : isAutoAim
-        ? Math.max(0.36, Math.min(0.75, (dist / PARK.maxRange) * 0.75))
-        : 0.44 + (dist / PARK.maxRange) * 0.46;
+      const flightTime = estimateFlightTime(dist, isAutoAim, isCharged);
 
       const speed = dist / flightTime;
       const startY = 1.25;
@@ -2626,6 +2631,8 @@
         isCharged,
         radius,
         mesh: ballMesh,
+        startX: shooter.x,
+        startZ: shooter.z,
         vx: dirX * speed,
         vy,
         vz: dirZ * speed,
@@ -2756,7 +2763,7 @@
       const isCharged = !act.isTap && holdTime >= 0.45;
 
       if (act.isTap) {
-        const locked = state.lockedTarget || findBestCrosshairTarget(player);
+        const locked = state.softTarget || state.lockedTarget || findBestCrosshairTarget(player);
         if (locked) {
           const pred = predictTargetPos(player, locked, true, false);
           return {
@@ -3167,6 +3174,65 @@
       }
     }
 
+    // [모바일 조작 보조] 소프트 락온: 눈덩이를 들고 있으면 카메라(=이동 기준 방향)가
+    // 가까운 적을 부드럽게 따라가서, 스틱으로 움직이기만 해도 적을 계속 바라보게 함
+    const softLockMarker = new THREE.Mesh(
+      new THREE.RingGeometry(0.85, 1.05, 32).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide, transparent: true, opacity: 0.85, depthWrite: false })
+    );
+    softLockMarker.visible = false;
+    scene.add(softLockMarker);
+
+    function isSoftLockValid(player, t, maxDist) {
+      if (!t || t === player || t.frozenTimer > 0) return false;
+      if (state.mode === 'team' && t.team === player.team) return false;
+      return Math.hypot(t.x - player.x, t.z - player.z) <= maxDist;
+    }
+
+    function updateSoftLock(player, dt) {
+      const act = input.mainAction;
+      const draggingAim = act.active && act.mode === 'THROW' && !act.isTap;
+      const manualRecently =
+        input.camTouch.active || performance.now() - input.lastCamManualAt < PARK.softLockResumeMs;
+
+      if (!PARK.softLock || player.frozenTimer > 0 || player.ammo <= 0) {
+        state.softTarget = null;
+      } else if (!isSoftLockValid(player, state.softTarget, PARK.softLockRange * 1.2)) {
+        // 새 타겟: 화면 앞쪽 반원(±90도) 안의 적 중 가깝고 정면에 가까운 적
+        const fwdX = -Math.sin(state.cameraYaw);
+        const fwdZ = -Math.cos(state.cameraYaw);
+        let best = null;
+        let bestScore = Infinity;
+        for (const o of state.characters) {
+          if (!isSoftLockValid(player, o, PARK.softLockRange)) continue;
+          const dx = o.x - player.x;
+          const dz = o.z - player.z;
+          const dist = Math.hypot(dx, dz) || 0.001;
+          const dot = (fwdX * dx + fwdZ * dz) / dist;
+          if (dot < 0) continue;
+          const score = dist + (1 - dot) * 20;
+          if (score < bestScore) {
+            bestScore = score;
+            best = o;
+          }
+        }
+        state.softTarget = best;
+      }
+
+      const t = state.softTarget;
+      softLockMarker.visible = Boolean(t);
+      if (!t) return;
+      softLockMarker.position.set(t.x, 0.13, t.z);
+
+      // 직접 화면을 돌리는 중이거나 드래그 조준 중이면 카메라는 건드리지 않음
+      if (manualRecently || draggingAim) return;
+      const desired = Math.atan2(-(t.x - player.x), -(t.z - player.z));
+      let d = desired - state.cameraYaw;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      const rate = input.leftStick.active ? 4.0 : 2.5;
+      state.cameraYaw += d * Math.min(1, rate * dt);
+    }
+
     function updateGame(dt) {
       if (!state.running) return;
 
@@ -3185,6 +3251,7 @@
       }
 
       const player = getMyChar();
+      if (player) updateSoftLock(player, dt);
 
       state.characters.forEach((char) => {
         if (char.isPlayer) {
@@ -3250,7 +3317,10 @@
 
         let hit = false;
 
+        // [수정] 숨어 있는 엄폐물에 내 눈덩이가 바로 막히지 않도록, 출발 직후 일정 거리는 엄폐물 충돌 무시
+        const traveled = Math.hypot(pos.x - sb.startX, pos.z - sb.startZ);
         for (const obs of state.obstacles) {
+          if (traveled < PARK.ownCoverClear) break;
           if (pos.y <= obs.height) {
             if (obs.type === 'circle') {
               if (Math.hypot(pos.x - obs.x, pos.z - obs.z) < obs.r + sb.radius) {
@@ -3532,6 +3602,7 @@
         input.camTouch.lastX = cx;
         input.camTouch.lastY = cy;
         state.cameraYaw -= dx * 0.0065;
+        if (Math.abs(dx) > 1) input.lastCamManualAt = performance.now();
         state.cameraPitch = Math.max(-0.12, Math.min(0.62, state.cameraPitch + dy * 0.0042));
       } else if (input.mainAction.active && id === input.mainAction.id) {
         const act = input.mainAction;
@@ -3740,6 +3811,8 @@
     function endGame() {
       state.running = false;
       aimArcGroup.visible = false;
+      softLockMarker.visible = false;
+      state.softTarget = null;
       document.getElementById('frozen-banner').style.display = 'none';
       document.getElementById('pack-progress-box').style.display = 'none';
 
