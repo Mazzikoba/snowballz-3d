@@ -844,9 +844,34 @@
       color: #ffffff;
     }
 
-    #sprint-btn.cooldown {
-      background: #cbd5e1;
-      opacity: 0.7;
+    /* 대쉬 잔량 링 (시계 방향으로 줄어듦) */
+    #sprint-btn::before {
+      content: '';
+      position: absolute;
+      inset: -8px;
+      border-radius: 50%;
+      background: conic-gradient(from 0deg, transparent calc(var(--dash-start, 360) * 1deg), #22c55e 0);
+      -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 6px), #000 calc(100% - 5px));
+      mask: radial-gradient(farthest-side, transparent calc(100% - 6px), #000 calc(100% - 5px));
+      filter: drop-shadow(0 0 4px rgba(34, 197, 94, 0.9));
+      pointer-events: none;
+    }
+
+    /* 쿨타임 덮개 (반시계 방향으로 걷힘) + 남은 초 */
+    #sprint-btn::after {
+      content: attr(data-cd);
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      background: conic-gradient(from 0deg, rgba(15, 23, 42, 0.62) calc(var(--cd, 0) * 1deg), transparent 0);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #ffffff;
+      font-size: 20px;
+      font-weight: 900;
+      text-shadow: 0 2px 0 #0f172a;
+      pointer-events: none;
     }
 
     #toast-msg {
@@ -1672,7 +1697,7 @@
       coverMaxHitY: 1.3,      // 엄폐+앉기 상태에서 이 높이 아래로 오는 눈덩이는 막힘 (기존 1.05)
       coverMargin: 1.6,       // 엄폐물 인정 거리 (기존 1.35)
       sprintDuration: 1.2,    // 달리기 지속 시간(초)
-      sprintCooldown: 4.0,    // 달리기 쿨타임(초)
+      sprintCooldown: 3.0,    // 달리기가 끝난(또는 점프한) 뒤 다시 찰 때까지 쿨타임(초)
       sprintSpeedMul: 1.6,    // 달리기 최고 속도 배율
       assistAngle: 0.26,      // 드래그 조준 보정 각도 범위 (약 15도)
       assistStrength: 0.45,   // 드래그 조준 보정 강도 (0~1)
@@ -2902,6 +2927,9 @@
       if (!canJump(char)) return false;
       char.jumpUsed = true;
       char.vy = PARK.jumpVel;
+      // 점프하면 대쉬 시간은 즉시 종료 → 쿨타임 시작
+      char.sprintTimer = 0;
+      char.sprintCooldown = PARK.sprintCooldown;
       char.isPacking = false;
       char.isCrouching = false;
       // 달리는 방향으로 도약 (거의 멈춰 있으면 바라보는 방향)
@@ -2927,9 +2955,9 @@
     // 달리기 버튼: 1회 = 달리기, 달리는 중 한 번 더 = 달리는 방향으로 점프
     function triggerSprint(char) {
       if (canJump(char)) return triggerJump(char);
-      if (!char || char.frozenTimer > 0 || char.sprintCooldown > 0) return false;
+      if (!char || char.frozenTimer > 0 || char.sprintCooldown > 0 || char.sprintTimer > 0) return false;
       char.sprintTimer = PARK.sprintDuration;
-      char.sprintCooldown = PARK.sprintCooldown;
+      char.sprintCooldown = 0; // 쿨타임은 달리기가 끝나는 순간부터 시작
       char.jumpUsed = false;
       char.isPacking = false;
       spawnSnowBurst3D(char.x, 0.3, char.z, 0xffffff, 6, 3.0);
@@ -3344,7 +3372,13 @@
       if (char.dodgeCooldown > 0) char.dodgeCooldown -= dt;
       if (char.dodgeTimer > 0) char.dodgeTimer -= dt;
       if (char.streakTimer > 0) char.streakTimer -= dt;
-      if (char.sprintTimer > 0) char.sprintTimer -= dt;
+      if (char.sprintTimer > 0) {
+        char.sprintTimer -= dt;
+        if (char.sprintTimer <= 0) {
+          char.sprintTimer = 0;
+          char.sprintCooldown = PARK.sprintCooldown;
+        }
+      }
       if (char.sprintCooldown > 0) char.sprintCooldown -= dt;
 
       const isAuthority = !net.active || net.isHost;
@@ -4493,7 +4527,19 @@
         sprintBtn.innerHTML = sprintHtml + '<i class="key-badge">Shift</i>';
       }
       setClass(targetBtn, 'disabled', player.ammo <= 0 || player.frozenTimer > 0);
-      setClass(sprintBtn, 'cooldown', player.sprintTimer <= 0 && player.sprintCooldown > 0 && !canJump(player));
+      // 스킬 타이머: 대쉬 잔량(시계 방향으로 줄어드는 초록 링) / 쿨타임(반시계 방향으로 걷히는 어두운 덮개 + 남은 초)
+      const dashDeg = player.sprintTimer > 0 ? Math.round((1 - player.sprintTimer / PARK.sprintDuration) * 360) : 360;
+      const cdDeg = player.sprintCooldown > 0 ? Math.round((player.sprintCooldown / PARK.sprintCooldown) * 360) : 0;
+      if (sprintBtn._dash !== dashDeg) {
+        sprintBtn._dash = dashDeg;
+        sprintBtn.style.setProperty('--dash-start', dashDeg);
+      }
+      if (sprintBtn._cd !== cdDeg) {
+        sprintBtn._cd = cdDeg;
+        sprintBtn.style.setProperty('--cd', cdDeg);
+      }
+      const cdText = player.sprintCooldown > 0 ? String(Math.ceil(player.sprintCooldown)) : '';
+      if (sprintBtn.dataset.cd !== cdText) sprintBtn.dataset.cd = cdText;
 
       if (player.frozenTimer > 0) {
         setDisplay(hud.frozen, 'block');
