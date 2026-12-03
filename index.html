@@ -584,6 +584,42 @@
       color: #ffffff;
     }
 
+    /* 달리기(순간 가속) 버튼 */
+    #sprint-btn {
+      position: absolute;
+      right: 204px;
+      bottom: 104px;
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      background: #86efac;
+      border: 3px solid #1e293b;
+      box-shadow: 0 3px 0 #1e293b;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      font-weight: 900;
+      color: #14532d;
+      pointer-events: auto;
+      cursor: pointer;
+    }
+
+    #sprint-btn span {
+      font-size: 9.5px;
+    }
+
+    #sprint-btn.active {
+      background: #22c55e;
+      color: #ffffff;
+    }
+
+    #sprint-btn.cooldown {
+      background: #cbd5e1;
+      opacity: 0.7;
+    }
+
     #toast-msg {
       position: absolute;
       top: 56px;
@@ -956,6 +992,7 @@
 
       <button id="crouch-btn" aria-label="앉기 엄폐">🛡️<span>숨기</span></button>
       <button id="dodge-btn" aria-label="좌우 회피">⚡<span>회피</span></button>
+      <button id="sprint-btn" aria-label="달리기">💨<span>달리기</span></button>
 
       <div id="main-action-base">
         <div id="main-action-knob">🎯<span>투척</span></div>
@@ -1329,6 +1366,15 @@
       packDuration: 1.3,// 눈 뭉치기 소요 시간 (1.3초)
       minRange: 4.5,
       maxRange: 25.0,
+      // [난이도/조작 튜닝]
+      coverMaxHitY: 1.3,      // 엄폐+앉기 상태에서 이 높이 아래로 오는 눈덩이는 막힘 (기존 1.05)
+      coverMargin: 1.6,       // 엄폐물 인정 거리 (기존 1.35)
+      sprintDuration: 1.2,    // 달리기 지속 시간(초)
+      sprintCooldown: 4.0,    // 달리기 쿨타임(초)
+      sprintSpeedMul: 1.6,    // 달리기 최고 속도 배율
+      assistAngle: 0.26,      // 드래그 조준 보정 각도 범위 (약 15도)
+      assistStrength: 0.45,   // 드래그 조준 보정 강도 (0~1)
+      humanHitBonus: 0.15,    // 사람이 던진 눈덩이 판정 반경 보너스(m)
     };
 
     const state = {
@@ -2041,6 +2087,12 @@
               triggerDodge(ch, Number(data.dir) || 1);
               broadcastFromHost({ type: 'DODGE_FX', slot: slotIdx, dir: Number(data.dir) || 1 });
             }
+          } else if (data.type === 'SPRINT') {
+            const ch = state.characters[slotIdx];
+            if (ch && state.running) {
+              triggerSprint(ch);
+              broadcastFromHost({ type: 'SPRINT_FX', slot: slotIdx });
+            }
           } else if (data.type === 'PING') {
             conn.send({ type: 'PONG', t: data.t });
           }
@@ -2150,6 +2202,9 @@
           } else if (data.type === 'DODGE_FX') {
             const ch = state.characters[data.slot];
             if (ch && data.slot !== net.mySlot) triggerDodge(ch, data.dir);
+          } else if (data.type === 'SPRINT_FX') {
+            const ch = state.characters[data.slot];
+            if (ch && data.slot !== net.mySlot) triggerSprint(ch);
           } else if (data.type === 'GAME_OVER') {
             if (data.scores) {
               data.scores.forEach((sc, idx) => {
@@ -2404,6 +2459,8 @@
           dodgeTimer: 0,
           dodgeCooldown: 0,
           dodgeDir: 1,
+          sprintTimer: 0,
+          sprintCooldown: 0,
           kills: 0,
           streak: 0,
           streakTimer: 0,
@@ -2502,6 +2559,33 @@
       return true;
     }
 
+    function triggerSprint(char) {
+      if (!char || char.frozenTimer > 0 || char.sprintCooldown > 0) return false;
+      char.sprintTimer = PARK.sprintDuration;
+      char.sprintCooldown = PARK.sprintCooldown;
+      char.isPacking = false;
+      spawnSnowBurst3D(char.x, 0.3, char.z, 0xffffff, 6, 3.0);
+      if (char.isPlayer) {
+        sfx.playDodge();
+        showCalloutPopup('💨 DASH!', '#86efac');
+      }
+      return true;
+    }
+
+    // 예상 비행 시간 기반 리드(이동 예측) 계산
+    function estimateFlightTime(dist, isAuto, isCharged) {
+      const d = Math.min(PARK.maxRange, Math.max(PARK.minRange, dist));
+      if (isCharged) return Math.max(0.32, Math.min(0.68, (d / PARK.maxRange) * 0.68));
+      if (isAuto) return Math.max(0.36, Math.min(0.75, (d / PARK.maxRange) * 0.75));
+      return 0.44 + (d / PARK.maxRange) * 0.46;
+    }
+
+    function predictTargetPos(shooter, target, isAuto, isCharged, leadFactor = 0.85) {
+      const dist = Math.hypot(target.x - shooter.x, target.z - shooter.z);
+      const t = estimateFlightTime(dist, isAuto, isCharged) * leadFactor;
+      return { x: target.x + target.vx * t, z: target.z + target.vz * t };
+    }
+
     function throwSnowball3D(shooter, targetVec, isAutoAim = false, isCharged = false) {
       if (!shooter || shooter.frozenTimer > 0 || shooter.ammo <= 0) return false;
 
@@ -2572,7 +2656,7 @@
         if (state.mode === 'team' && hitChar.team === sb.team) return;
         if (hitChar.frozenTimer > 0 || hitChar.invulnTimer > 0) return;
 
-        if (hitChar.isCrouching && hitChar.nearCover && pos.y < 1.05) {
+        if (hitChar.isCrouching && hitChar.nearCover && pos.y < PARK.coverMaxHitY) {
           spawnSnowBurst3D(pos.x, pos.y, pos.z, 0xbae6fd, 10, 4.0);
           return;
         }
@@ -2675,11 +2759,12 @@
       if (act.isTap) {
         const locked = state.lockedTarget || findBestCrosshairTarget(player);
         if (locked) {
+          const pred = predictTargetPos(player, locked, true, false);
           return {
             cancelled: false,
             isAuto: true,
             isCharged: false,
-            targetVec: new THREE.Vector3(locked.x + locked.vx * 0.2, 0, locked.z + locked.vz * 0.2),
+            targetVec: new THREE.Vector3(pred.x, 0, pred.z),
           };
         }
         const dist = 14.0;
@@ -2696,8 +2781,33 @@
       }
 
       const dragNorm = Math.min(1, Math.max(0, (act.dragDist - 24) / 48));
-      const dist = PARK.minRange + dragNorm * (PARK.maxRange - PARK.minRange);
-      const aimYaw = state.cameraYaw - act.dx * 0.65;
+      let dist = PARK.minRange + dragNorm * (PARK.maxRange - PARK.minRange);
+      let aimYaw = state.cameraYaw - act.dx * 0.65;
+
+      // [에이밍 서포트] 조준 방향 근처(약 15도)의 적에게 방향/거리를 부드럽게 끌어당김
+      let assistBest = null;
+      let assistErr = Infinity;
+      for (const other of state.characters) {
+        if (other === player || other.frozenTimer > 0) continue;
+        if (state.mode === 'team' && other.team === player.team) continue;
+        const pred = predictTargetPos(player, other, false, isCharged);
+        const tdx = pred.x - player.x;
+        const tdz = pred.z - player.z;
+        const tDist = Math.hypot(tdx, tdz);
+        if (tDist > PARK.maxRange * 1.1) continue;
+        const tYaw = Math.atan2(-tdx, -tdz);
+        let dYaw = tYaw - aimYaw;
+        dYaw = Math.atan2(Math.sin(dYaw), Math.cos(dYaw));
+        if (Math.abs(dYaw) < PARK.assistAngle && Math.abs(dYaw) < assistErr) {
+          assistErr = Math.abs(dYaw);
+          assistBest = { dYaw, tDist };
+        }
+      }
+      if (assistBest) {
+        const k = PARK.assistStrength * (1 - assistErr / PARK.assistAngle * 0.5);
+        aimYaw += assistBest.dYaw * k;
+        dist += (Math.min(PARK.maxRange, Math.max(PARK.minRange, assistBest.tDist)) - dist) * k;
+      }
 
       return {
         cancelled: false,
@@ -2747,7 +2857,7 @@
      * ============================================================================
      */
     function checkNearCover(x, z) {
-      const checkMargin = 1.35;
+      const checkMargin = PARK.coverMargin;
       return state.obstacles.some((obs) => {
         if (!obs.crouchCover) return false;
         if (obs.type === 'circle') {
@@ -2763,6 +2873,8 @@
       if (char.dodgeCooldown > 0) char.dodgeCooldown -= dt;
       if (char.dodgeTimer > 0) char.dodgeTimer -= dt;
       if (char.streakTimer > 0) char.streakTimer -= dt;
+      if (char.sprintTimer > 0) char.sprintTimer -= dt;
+      if (char.sprintCooldown > 0) char.sprintCooldown -= dt;
 
       const isAuthority = !net.active || net.isHost;
 
@@ -2783,7 +2895,7 @@
         char.isCrouching = false;
         char.isPacking = false;
       } else {
-        if (wantsPack && char.ammo === 0 && char.dodgeTimer <= 0) {
+        if (wantsPack && char.ammo === 0 && char.dodgeTimer <= 0 && char.sprintTimer <= 0) {
           char.isPacking = true;
           char.packProgress += dt / PARK.packDuration;
           char.packSoundTimer -= dt;
@@ -2809,8 +2921,9 @@
           char.packProgress = Math.max(0, char.packProgress - dt * 1.4);
         }
 
-        const maxSpd = char.isPacking ? 3.2 : char.isCrouching ? 4.8 : 7.6;
-        const accel = 46.0;
+        const sprinting = char.sprintTimer > 0;
+        const maxSpd = sprinting ? 7.6 * PARK.sprintSpeedMul : char.isPacking ? 3.2 : char.isCrouching ? 4.8 : 7.6;
+        const accel = sprinting ? 70.0 : 46.0;
         const friction = 0.0005;
 
         const fwdX = -Math.sin(yaw);
@@ -2882,7 +2995,9 @@
       if (char.frozenTimer <= 0) {
         char.nearCover = checkNearCover(char.x, char.z);
         const isAimingNow = char.isPlayer && input.mainAction.active && input.mainAction.mode === 'THROW';
-        if (manualCrouch || char.isPacking || (char.nearCover && !isAimingNow && Math.hypot(char.vx, char.vz) < 3.5)) {
+        if (char.sprintTimer > 0) {
+          char.isCrouching = false;
+        } else if (manualCrouch || char.isPacking || (char.nearCover && !isAimingNow && Math.hypot(char.vx, char.vz) < 3.5)) {
           char.isCrouching = true;
         } else {
           char.isCrouching = false;
@@ -2968,7 +3083,7 @@
           if (sb.owner === bot) continue;
           if (state.mode === 'team' && sb.team === bot.team) continue;
           const d = Math.hypot(sb.mesh.position.x - bot.x, sb.mesh.position.z - bot.z);
-          if (d < 4.5 && Math.random() < 0.35) {
+          if (d < 4.5 && Math.random() < 0.25) {
             triggerDodge(bot, Math.random() < 0.5 ? -1 : 1);
             break;
           }
@@ -3023,16 +3138,20 @@
         ? Math.atan2(-(targetEnemy.x - bot.x), -(targetEnemy.z - bot.z))
         : Math.atan2(-dx, -dz);
 
+      // [버그 수정] 시선은 적을 향하되, 이동은 계산한 목표 지점(옆으로 도는 위치) 쪽으로
       bot.yaw = goalYaw;
-      updateCharacterPhysics(bot, dist > 0.8 ? 1 : 0, 0, goalYaw, false, false, dt);
+      const moveYaw = dist > 0.01 ? Math.atan2(-dx, -dz) : goalYaw;
+      updateCharacterPhysics(bot, dist > 0.8 ? 1 : 0, 0, moveYaw, false, false, dt);
 
       if (targetEnemy && minDist < 22 && bot.ammo > 0) {
-        if (Math.random() < dt * 1.4) {
-          const isCharged = minDist < 14 && Math.random() < 0.45;
+        // [난이도 완화] 투척 빈도↓, 오차↑, 차지샷(한 방) 확률↓
+        if (Math.random() < dt * 0.9) {
+          const isCharged = minDist < 12 && Math.random() < 0.2;
+          const spread = 2.4;
           const lead = new THREE.Vector3(
-            targetEnemy.x + targetEnemy.vx * 0.22 + (Math.random() - 0.5) * 1.4,
+            targetEnemy.x + targetEnemy.vx * 0.22 + (Math.random() - 0.5) * spread,
             0,
-            targetEnemy.z + targetEnemy.vz * 0.22 + (Math.random() - 0.5) * 1.4
+            targetEnemy.z + targetEnemy.vz * 0.22 + (Math.random() - 0.5) * spread
           );
           throwSnowball3D(bot, lead, false, isCharged);
           if (net.active && net.isHost) {
@@ -3156,7 +3275,8 @@
             if (state.mode === 'team' && ch.team === sb.team) continue;
             if (ch.frozenTimer > 0 || ch.invulnTimer > 0) continue;
 
-            if (Math.hypot(pos.x - ch.x, pos.z - ch.z) < ch.r + sb.radius) {
+            const bonus = sb.owner.isHuman ? PARK.humanHitBonus : 0;
+            if (Math.hypot(pos.x - ch.x, pos.z - ch.z) < ch.r + sb.radius + bonus) {
               handleSnowballHit(sb, ch, null);
               hit = true;
               break;
@@ -3259,6 +3379,21 @@
     const mainActKnob = document.getElementById('main-action-knob');
     const dodgeBtn = document.getElementById('dodge-btn');
     const crouchBtn = document.getElementById('crouch-btn');
+    const sprintBtn = document.getElementById('sprint-btn');
+
+    sprintBtn.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      sfx.init();
+      const player = getMyChar();
+      if (!player || !state.running) return;
+      if (triggerSprint(player) && net.active) {
+        const pkt = { type: net.isHost ? 'SPRINT_FX' : 'SPRINT', slot: net.mySlot };
+        if (net.isHost) broadcastFromHost(pkt);
+        else if (net.hostConn && net.hostConn.open) {
+          try { net.hostConn.send(pkt); } catch (e) {}
+        }
+      }
+    });
 
     // [최적화] HUD DOM 캐싱 & 값이 바뀔 때만 DOM 쓰기 (매 프레임 getElementById/innerHTML 제거)
     const _camTarget = new THREE.Vector3();
@@ -3566,8 +3701,11 @@
         setDisplay(hud.packBox, 'none');
       }
 
-      setClass(hud.cover, 'active', player.isCrouching);
+      // 실제로 눈덩이를 막아주는 상태(앉기 + 엄폐물 근처)일 때만 '엄폐 중' 표시
+      setClass(hud.cover, 'active', player.isCrouching && player.nearCover && player.frozenTimer <= 0);
       setClass(dodgeBtn, 'cooldown', player.dodgeCooldown > 0);
+      setClass(sprintBtn, 'active', player.sprintTimer > 0);
+      setClass(sprintBtn, 'cooldown', player.sprintTimer <= 0 && player.sprintCooldown > 0);
 
       if (player.frozenTimer > 0) {
         setDisplay(hud.frozen, 'block');
