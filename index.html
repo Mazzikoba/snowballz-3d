@@ -3108,7 +3108,7 @@
           vibrate(frozen ? [90, 50, 140] : 80);
           state.cameraShake = Math.max(state.cameraShake, frozen ? 0.75 : 0.5);
           if (!net.active) state.hitStop = frozen ? 0.12 : 0.05;
-          showCalloutPopup(frozen ? '🥶 얼었다!' : '💢 맞았다! 숨어!', frozen ? '#67e8f9' : '#fca5a5');
+          // 피격 문구는 띄우지 않음 (화면 효과 + FROZEN 배너로 충분)
         }
       }
     }
@@ -3487,7 +3487,11 @@
         const isAimingNow = char.isPlayer && input.mainAction.active && input.mainAction.mode === 'THROW';
         if (char.sprintTimer > 0 || char.y > 0.001) {
           char.isCrouching = false;
-        } else if (manualCrouch || char.isPacking || (char.nearCover && !isAimingNow && Math.hypot(char.vx, char.vz) < 3.5)) {
+        } else if (
+          char.isHuman
+            ? manualCrouch // 사람: 기본은 서 있음, 숨기 버튼/Ctrl/C 로만 앉기
+            : manualCrouch || char.isPacking || (char.nearCover && !isAimingNow && Math.hypot(char.vx, char.vz) < 3.5)
+        ) {
           char.isCrouching = true;
         } else {
           char.isCrouching = false;
