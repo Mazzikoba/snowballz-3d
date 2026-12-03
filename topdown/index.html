@@ -4060,7 +4060,7 @@
     function updateCharacterVisual(char, dt) {
       const vis = char.visual;
       if (char.hitFlash > 0) char.hitFlash -= dt;
-      const A = (char.anim = char.anim || { walk: 0, lean: 0, flip: false, turn: 0, t: Math.random() * 10 });
+      const A = (char.anim = char.anim || { walk: 0, lean: 0, flip: false, t: Math.random() * 10 });
       A.t += dt;
 
       vis.root.position.set(char.x, 0, char.z);
@@ -4069,24 +4069,38 @@
       const sh = 1 / (1 + char.y * 0.45);
       vis.blob.scale.set(sh, 1, sh);
 
-      // ── 방향: 정면/뒤/옆. 정면 그림만 있으면 화면 좌우 이동 방향으로 좌우 반전 ──
-      const pick = pickSpriteDir(char.yaw, state.cameraYaw);
+      // ── 방향: 정면/뒤/옆 + 좌우 반전 (즉시 반전, 떨림 방지용 여유각·최소 유지시간) ──
+      let rel = char.yaw - state.cameraYaw;
+      rel = Math.atan2(Math.sin(rel), Math.cos(rel));
+      const absRel = Math.abs(rel);
+      const HY = 0.06 * Math.PI; // 경계 여유각 (~11°)
+      A.hold = Math.max(0, (A.hold || 0) - dt);
+      let dir = A.dir || 'front';
+      const rawDir = absRel < Math.PI * 0.27 ? 'back' : absRel > Math.PI * 0.73 ? 'front' : 'side';
+      if (rawDir !== dir) {
+        // 현재 방향의 경계를 여유각 이상 넘었을 때만 전환
+        const pastMargin =
+          (dir === 'back' && absRel > Math.PI * 0.27 + HY) ||
+          (dir === 'front' && absRel < Math.PI * 0.73 - HY) ||
+          (dir === 'side' && (absRel < Math.PI * 0.27 - HY || absRel > Math.PI * 0.73 + HY));
+        if (pastMargin || !A.dir) dir = rawDir;
+      }
+      A.dir = dir;
+      const pick = { dir, flip: A.flip };
       const frontOnly = vis.frames.side === vis.frames.front;
-      let wantFlip = pick.flip;
-      if (frontOnly) {
-        const rel = Math.atan2(Math.sin(char.yaw - state.cameraYaw), Math.cos(char.yaw - state.cameraYaw));
-        if (Math.abs(Math.sin(rel)) > 0.35) wantFlip = rel > 0;
-        else wantFlip = A.flip;
+      // 화면상 좌우 성분이 충분할 때만 반전 방향 갱신 (정면/뒤로 갈 땐 이전 방향 유지)
+      const sideAmt = Math.sin(rel); // >0 → 화면 왼쪽
+      const flipThresh = frontOnly || dir !== 'side' ? 0.45 : 0.2;
+      let wantFlip = A.flip;
+      if (Math.abs(sideAmt) > flipThresh) wantFlip = sideAmt > 0;
+      if (dir === 'side' && !frontOnly) wantFlip = sideAmt > 0;
+      if (wantFlip !== A.flip && A.hold <= 0) {
+        A.flip = wantFlip;
+        A.hold = 0.12;
       }
-      // 뒤집을 때 즉시 반전하지 않고 가로로 접혔다 펴지는 회전 동작
-      if (wantFlip !== A.flip && A.turn <= 0) A.turn = 0.16;
-      let turnScale = 1;
-      if (A.turn > 0) {
-        A.turn -= dt;
-        const k = Math.max(0, A.turn) / 0.16; // 1 → 0
-        if (k < 0.5 && wantFlip !== A.flip) A.flip = wantFlip;
-        turnScale = Math.max(0.08, Math.abs(k * 2 - 1));
-      }
+      // 옆모습 그림이 따로 있는 캐릭터는 정면/뒷모습을 반전하지 않음
+      pick.flip = frontOnly || dir === 'side' ? A.flip : false;
+      const turnScale = 1;
 
       const speed = Math.hypot(char.vx, char.vz);
       const grounded = char.y <= 0.001;
@@ -4125,7 +4139,7 @@
       else if (char.hitFlash > 0) c.setRGB(2.6, 2.6, 2.6);
       else c.setRGB(1, 1, 1);
 
-      const flipSign = A.flip ? -1 : 1;
+      const flipSign = pick.flip ? -1 : 1;
       if (char.frozenTimer > 0) {
         vis.iceBlock.visible = true;
         vis.sprite.scale.set(flipSign, 1, 1);
