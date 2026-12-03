@@ -243,6 +243,14 @@
     }
 
     /* 피격 화면 (내가 맞았을 때) */
+    #slowmo-vignette {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 6;
+      opacity: 0;
+      background: radial-gradient(ellipse at center, rgba(186, 230, 253, 0) 45%, rgba(14, 116, 144, 0.28) 78%, rgba(8, 47, 73, 0.55) 100%);
+    }
     #damage-flash {
       position: absolute;
       inset: 0;
@@ -1310,6 +1318,7 @@
     <!-- 중앙 원형 크로스헤어 -->
     <div id="crosshair"></div>
     <div id="hit-marker"><i></i><i></i><i></i><i></i></div>
+    <div id="slowmo-vignette"></div>
     <div id="damage-flash"></div>
     <div id="low-hp-edge"></div>
     <div id="hit-dir-layer"></div>
@@ -1762,6 +1771,39 @@
         } catch (e) {}
       }
 
+      playSlowmo() {
+        if (!this.enabled || !this.ctx) return;
+        try {
+          const now = this.ctx.currentTime;
+          const len = Math.floor(this.ctx.sampleRate * 0.7);
+          const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+          const d = buf.getChannelData(0);
+          for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+          const src = this.ctx.createBufferSource();
+          src.buffer = buf;
+          const bp = this.ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.Q.value = 1.4;
+          bp.frequency.setValueAtTime(1800, now);
+          bp.frequency.exponentialRampToValueAtTime(260, now + 0.6);
+          const g = this.ctx.createGain();
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.exponentialRampToValueAtTime(0.32, now + 0.06);
+          g.gain.exponentialRampToValueAtTime(0.001, now + 0.68);
+          src.connect(bp); bp.connect(g); g.connect(this.ctx.destination);
+          src.start(now);
+          const o = this.ctx.createOscillator();
+          const og = this.ctx.createGain();
+          o.type = 'sine';
+          o.frequency.setValueAtTime(140, now);
+          o.frequency.exponentialRampToValueAtTime(70, now + 0.6);
+          og.gain.setValueAtTime(0.14, now);
+          og.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+          o.connect(og); og.connect(this.ctx.destination);
+          o.start(now); o.stop(now + 0.62);
+        } catch (e) {}
+      }
+
       playDodge() {
         if (!this.enabled || !this.ctx) return;
         try {
@@ -1871,6 +1913,8 @@
       cameraShake: 0,
       lockedTarget: null,
       hitStop: 0,
+      slowmoT: -1,     // 아슬아슬 닷지 슬로우모션 진행 시간(실시간), -1 = 꺼짐
+      slowmoCd: 0,
       softTarget: null,
       softManualUntil: 0,
       obstacles: [],   // 절대 파괴되지 않는 놀이터 엄폐물
@@ -3229,7 +3273,7 @@
       ballShadowGeo: new THREE.CircleGeometry(0.3, 16).rotateX(-Math.PI / 2),
       ballShadowMat: new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.32, depthWrite: false }),
     };
-    const fxPools = { burst: [], ball: [], foot: [], wave: [], bshadow: [] };
+    const fxPools = { burst: [], ball: [], foot: [], wave: [], bshadow: [], puff: [], splat: [], ghost: [] };
 
     function getBurstMat(colorHex) {
       let m = FX.burstMats.get(colorHex);
@@ -3261,6 +3305,10 @@
       state.soundWaves.forEach((o) => releaseFxMesh('wave', o.mesh));
       state.snowballs = [];
       state.particles = [];
+      (state.puffs || []).forEach((f) => { f.mesh.scale.setScalar(1); releaseFxMesh(f.kind, f.mesh); });
+      state.puffs = [];
+      state.slowmoT = -1;
+      state.slowmoCd = 0;
       state.footprints = [];
       state.soundWaves = [];
     }
@@ -3400,6 +3448,7 @@
         const mesh = acquireFxMesh('burst', () => new THREE.Mesh(FX.burstGeo, mat));
         mesh.material = mat;
         mesh.position.set(x, y, z);
+        mesh.scale.setScalar(1);
 
         const ang = Math.random() * Math.PI * 2;
         const spd = (0.3 + Math.random() * 0.7) * speed;
@@ -3411,6 +3460,141 @@
           life: 0.4 + Math.random() * 0.25,
         });
       }
+    }
+
+    // ── 피격 스플래시: 맞은 방향으로 눈덩이가 터져 날림 + 하얀 연기 + 바닥 눈자국 ──
+    function spawnHitSplash(x, y, z, dx, dz, power = 1, tint = 0xffffff) {
+      const dl = Math.hypot(dx, dz) || 1;
+      const ux = dx / dl;
+      const uz = dz / dl;
+      const base = Math.atan2(ux, uz);
+      const mat = getBurstMat(0xffffff);
+      const tmat = getBurstMat(tint);
+      const add = (m, vx, vy, vz, s0, life, grav, drag) => {
+        const mesh = acquireFxMesh('burst', () => new THREE.Mesh(FX.burstGeo, m));
+        mesh.material = m;
+        mesh.position.set(x + (Math.random() - 0.5) * 0.3, y + (Math.random() - 0.5) * 0.3, z + (Math.random() - 0.5) * 0.3);
+        mesh.scale.setScalar(s0);
+        state.particles.push({ mesh, vx, vy, vz, life, maxLife: life, s0, grav, drag });
+      };
+      // 큰 눈덩이 조각: 맞은 방향으로 부채꼴
+      const chunks = Math.round(13 * power);
+      for (let i = 0; i < chunks; i++) {
+        const a = base + (Math.random() - 0.5) * 1.7;
+        const sp = 3.5 + Math.random() * 6.5 * power;
+        add(i % 3 === 0 ? tmat : mat, Math.sin(a) * sp, 4 + Math.random() * 5, Math.cos(a) * sp, 2.2 + Math.random() * 1.8, 0.75 + Math.random() * 0.4, 12, 1.6);
+      }
+      // 고운 눈가루: 사방으로
+      const powder = Math.round(20 * power);
+      for (let i = 0; i < powder; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const sp = 2 + Math.random() * 6;
+        add(i % 4 === 0 ? tmat : mat, Math.sin(a) * sp + ux * 3, 2 + Math.random() * 5.5, Math.cos(a) * sp + uz * 3, 0.9 + Math.random() * 0.7, 0.35 + Math.random() * 0.3, 9, 2.5);
+      }
+      spawnPuff(x, y, z, 0.35, 1.5 * power, 0.3, tint);
+      spawnPuff(x + ux * 0.6, y - 0.2, z + uz * 0.6, 0.2, 1.0 * power, 0.42, 0xffffff);
+      spawnGroundSplat(x + ux * 0.9, z + uz * 0.9, 0.45 + 0.25 * power);
+    }
+
+    function spawnPuff(x, y, z, r0, r1, life, color = 0xffffff) {
+      const mesh = acquireFxMesh('puff', () => new THREE.Mesh(
+        FX.burstGeo,
+        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, depthWrite: false })
+      ));
+      mesh.material.color.setHex(color);
+      mesh.position.set(x, y, z);
+      state.puffs = state.puffs || [];
+      state.puffs.push({ mesh, kind: 'puff', r0: r0 / 0.14, r1: r1 / 0.14, life, maxLife: life, op: 0.5 });
+    }
+
+    function spawnGroundSplat(x, z, r) {
+      const mesh = acquireFxMesh('splat', () => {
+        const m = new THREE.Mesh(
+          new THREE.CircleGeometry(1, 14),
+          new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, depthWrite: false })
+        );
+        m.rotation.x = -Math.PI / 2;
+        return m;
+      });
+      mesh.position.set(x, 0.12, z);
+      mesh.rotation.z = Math.random() * Math.PI;
+      state.puffs = state.puffs || [];
+      state.puffs.push({ mesh, kind: 'splat', r0: r * 0.4, r1: r, life: 1.6, maxLife: 1.6, op: 0.38 });
+    }
+
+    // 닷지 잔상: 지금 스프라이트 모습을 반투명 하늘색으로 남김
+    function spawnAfterimage(ch) {
+      const vis = ch && ch.visual;
+      if (!vis) return;
+      const mesh = acquireFxMesh('ghost', () => new THREE.Mesh(
+        SPRITE_GEO,
+        new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide })
+      ));
+      mesh.material.map = vis.spriteMat.map;
+      mesh.material.color.setRGB(0.55, 0.85, 1.0);
+      mesh.material.needsUpdate = true;
+      vis.sprite.updateWorldMatrix(true, false);
+      vis.sprite.matrixWorld.decompose(mesh.position, mesh.quaternion, mesh.scale);
+      state.puffs = state.puffs || [];
+      state.puffs.push({ mesh, kind: 'ghost', life: 0.32, maxLife: 0.32, op: 0.62 });
+    }
+
+    function updatePuffs(dt) {
+      const list = state.puffs || [];
+      for (let i = list.length - 1; i >= 0; i--) {
+        const f = list[i];
+        f.life -= dt;
+        const k = Math.max(0, f.life / f.maxLife); // 1 → 0
+        if (f.kind === 'puff' || f.kind === 'splat') {
+          const e = 1 - k * k;
+          const r = f.r0 + (f.r1 - f.r0) * (f.kind === 'splat' ? Math.min(1, e * 4) : e);
+          f.mesh.scale.setScalar(r);
+          f.mesh.material.opacity = f.op * (f.kind === 'splat' ? Math.min(1, k * 1.6) : k);
+        } else {
+          f.mesh.material.opacity = f.op * k;
+        }
+        if (f.life <= 0) {
+          f.mesh.scale.setScalar(1);
+          releaseFxMesh(f.kind, f.mesh);
+          list.splice(i, 1);
+        }
+      }
+    }
+
+    // ── 싱글 전용: 적 눈덩이가 아슬아슬하게 스쳐 지나가면 실시간 슬로우모션 ──
+    function checkNearMiss(sb) {
+      const me = getMyChar();
+      if (!me || me.frozenTimer > 0 || sb.owner === me) return;
+      if (state.mode === 'team' && sb.team === me.team) return;
+      const pos = sb.mesh.position;
+      const d = Math.hypot(pos.x - me.x, pos.z - me.z);
+      const relY = pos.y - (me.y || 0);
+      const dodging = me.dodgeTimer > 0 || me.invulnTimer > 0;
+      const close = me.r + sb.radius + (dodging ? 1.35 : 0.45);
+      if (d < close && relY > -0.3 && relY < 2.6) sb.nearMe = true;
+      if (sb.nearMe && !sb.nearDone && sb.prevD !== undefined && d > sb.prevD + 0.005) {
+        sb.nearDone = true;
+        triggerSlowmo();
+      }
+      sb.prevD = d;
+    }
+
+    function triggerSlowmo() {
+      if (net.active || state.slowmoCd > 0 || state.slowmoT >= 0) return;
+      state.slowmoT = 0;
+      state.slowmoCd = 6;
+      sfx.playSlowmo();
+      vibrate(20);
+    }
+
+    // 실시간 경과(초) → 게임 속도 배율 / 연출 강도
+    const SLOWMO = { inT: 0.08, hold: 0.42, outT: 0.38, scale: 0.28, fovKick: 7 };
+    function slowmoIntensity(t) {
+      if (t < 0) return 0;
+      if (t < SLOWMO.inT) return t / SLOWMO.inT;
+      if (t < SLOWMO.inT + SLOWMO.hold) return 1;
+      const u = (t - SLOWMO.inT - SLOWMO.hold) / SLOWMO.outT;
+      return u >= 1 ? 0 : 1 - u * u * (3 - 2 * u);
     }
 
     function spawnFootprint(x, z, yaw) {
@@ -3472,10 +3656,14 @@
         char.vz += rightZ * dir * 13.5;
       }
 
-      spawnSnowBurst3D(char.x, 0.4, char.z, 0xffffff, 8, 4.0);
+      // 발밑 눈보라: 미끄러지는 반대 방향으로 튐
+      const bvx = char.vx, bvz = char.vz;
+      const bl = Math.hypot(bvx, bvz) || 1;
+      spawnHitSplash(char.x - (bvx / bl) * 0.4, 0.3, char.z - (bvz / bl) * 0.4, -bvx / bl, -bvz / bl, 0.45, 0xffffff);
+      char.ghostTimer = 0;
       if (char.isPlayer) {
         sfx.playDodge();
-        showCalloutPopup('⚡ DODGE!', '#fef08a');
+        state.cameraShake = Math.max(state.cameraShake, 0.1);
       }
       return true;
     }
@@ -3508,7 +3696,6 @@
       spawnSnowBurst3D(char.x, 0.2, char.z, 0xffffff, 8, 3.5);
       if (char.isPlayer) {
         sfx.playDodge();
-        showCalloutPopup('🦘 JUMP!', '#fde047');
       }
       return true;
     }
@@ -3524,7 +3711,6 @@
       spawnSnowBurst3D(char.x, 0.3, char.z, 0xffffff, 6, 3.0);
       if (char.isPlayer) {
         sfx.playDodge();
-        showCalloutPopup('💨 DASH!', '#86efac');
       }
       return true;
     }
@@ -3667,15 +3853,20 @@
         const hx = victim.x - attacker.x;
         const hz = victim.z - attacker.z;
         const hl = Math.hypot(hx, hz) || 1;
-        spawnSnowBurst3D(victim.x + (hx / hl) * 0.5, 1.4 + (victim.y || 0), victim.z + (hz / hl) * 0.5, 0xffffff, frozen ? 16 : 10, 9.0);
-        spawnSnowBurst3D(victim.x, 1.1 + (victim.y || 0), victim.z, frozen ? 0x67e8f9 : 0xffffff, frozen ? 22 : 14, 7.0);
+        const power = (frozen ? 1.7 : 1.15) * (charged ? 1.25 : 1);
+        spawnHitSplash(victim.x + (hx / hl) * 0.35, 1.35 + (victim.y || 0), victim.z + (hz / hl) * 0.35, hx, hz, power, frozen ? 0x67e8f9 : 0xe0f2fe);
+        // 보는 사람 누구나 느끼도록 가까운 피격은 화면도 살짝 흔들림
+        const me = getMyChar && getMyChar();
+        if (me && victim !== me && attacker !== me) {
+          const dMe = Math.hypot(victim.x - me.x, victim.z - me.z);
+          if (dMe < 12) state.cameraShake = Math.max(state.cameraShake, 0.08);
+        }
       }
 
       // ── 내가 맞혔을 때 ──
       if (attacker.isPlayer && victim !== attacker) {
         if (blocked) {
           sfx.playBlock();
-          showCalloutPopup('🛡️ 엄폐에 막힘!', '#cbd5e1');
         } else {
           sfx.playHitConfirm(frozen);
           restartAnim(hitMarkerEl, 'show', 'frozen', frozen);
@@ -3686,8 +3877,6 @@
             const label =
               streak >= 3 ? '🔥 TRIPLE HIT!' : streak === 2 ? '⚡ DOUBLE HIT!' : charged ? '🎯 ONE SHOT!' : '❄️ FROZEN!';
             showCalloutPopup(label, charged || streak >= 2 ? '#fde047' : '#38bdf8');
-          } else {
-            showCalloutPopup('💥 HIT!', '#ffffff');
           }
         }
       }
@@ -3696,7 +3885,6 @@
       if (victim.isPlayer) {
         if (blocked) {
           sfx.playBlock();
-          showCalloutPopup('🛡️ 방어 성공!', '#bae6fd');
           showHitDirection(attacker, victim);
         } else {
           sfx.playHurt(frozen);
@@ -3739,6 +3927,7 @@
       if (hitObstacle && !hitChar) return;
 
       if (hitChar) {
+        if (hitChar.isPlayer) sb.hitMe = true;
         if (hitChar === sb.owner) return;
         if (state.mode === 'team' && hitChar.team === sb.team) return;
         if (hitChar.frozenTimer > 0 || hitChar.invulnTimer > 0) return;
@@ -4032,7 +4221,6 @@
             char.ammo = 1;
             if (char.isPlayer) {
               sfx.playPackReady();
-              showCalloutPopup('❄️ 장전 완료!', '#38bdf8');
               updateHUD();
             }
           }
@@ -4353,8 +4541,24 @@
         sy *= 1 - 0.22 * p;
         rot = Math.sin(p * 28) * 0.22 * p;
       } else if (char.dodgeTimer > 0) {
-        const lean = Math.sin((char.dodgeTimer / 0.36) * Math.PI);
-        rot = -char.dodgeDir * 0.5 * lean;
+        // 닷지: 화면상 미끄러지는 쪽으로 크게 기울고, 가로로 늘어났다가 복귀 + 잔상
+        const p = 1 - char.dodgeTimer / 0.36; // 0 → 1
+        const lean = Math.sin(p * Math.PI);
+        const sdir = Math.abs(screenVX) > 0.5 ? -Math.sign(screenVX) : -char.dodgeDir;
+        rot = sdir * 0.62 * lean;
+        const st = p < 0.25 ? p / 0.25 : Math.max(0, 1 - (p - 0.25) / 0.75);
+        sx *= 1 + 0.32 * st;
+        sy *= 1 - 0.2 * st;
+        bob += 0.18 * lean;
+        char.ghostTimer = (char.ghostTimer || 0) - dt;
+        if (char.ghostTimer <= 0) {
+          char.ghostTimer = 0.045;
+          vis.sprite.scale.set(flipSign * sx, sy, 1);
+          vis.sprite.position.y = bob;
+          vis.sprite.rotation.z = rot;
+          spawnAfterimage(char);
+          if (Math.random() < 0.6) spawnSnowBurst3D(char.x, 0.2, char.z, 0xffffff, 2, 2.2);
+        }
       }
 
       vis.sprite.scale.set(flipSign * sx * turnScale, sy, 1);
@@ -4930,6 +5134,14 @@
           }
         }
 
+        if (!net.active) {
+          if (!hit) checkNearMiss(sb);
+          else if (sb.nearMe && !sb.nearDone && !sb.hitMe) {
+            sb.nearDone = true;
+            triggerSlowmo(); // 바로 옆에 떨어짐 (피함)
+          }
+        }
+
         if (hit) {
           releaseFxMesh('ball', sb.mesh);
           if (sb.shadow) releaseFxMesh('bshadow', sb.shadow);
@@ -4942,18 +5154,27 @@
         p.mesh.position.x += p.vx * dt;
         p.mesh.position.y += p.vy * dt;
         p.mesh.position.z += p.vz * dt;
-        p.vy -= 14 * dt;
+        p.vy -= (p.grav || 14) * dt;
+        if (p.drag) {
+          const k = Math.max(0, 1 - p.drag * dt);
+          p.vx *= k;
+          p.vz *= k;
+        }
         if (p.mesh.position.y < 0.08) {
           p.mesh.position.y = 0.08;
           p.vx *= 0.4;
           p.vz *= 0.4;
         }
         p.life -= dt;
+        if (p.s0) p.mesh.scale.setScalar(p.s0 * Math.max(0.15, Math.min(1, p.life / (p.maxLife * 0.45))));
         if (p.life <= 0) {
+          if (p.s0) p.mesh.scale.setScalar(1);
           releaseFxMesh('burst', p.mesh);
           state.particles.splice(i, 1);
         }
       }
+
+      updatePuffs(dt);
 
       for (let i = state.footprints.length - 1; i >= 0; i--) {
         const fp = state.footprints[i];
@@ -5765,6 +5986,7 @@
 
     // 메인 애니메이션 루프
     let lastTime = 0;
+    const slowmoVignette = document.getElementById('slowmo-vignette');
     function animate(timestamp) {
       const dt = Math.min(0.05, (timestamp - lastTime) / 1000 || 0.016);
       lastTime = timestamp;
@@ -5785,6 +6007,24 @@
         if (state.hitStop > 0) {
           state.hitStop -= dt;
           gdt = dt * 0.12;
+        }
+        // 슬로우모션 (싱글 전용, 실시간으로 진행)
+        if (state.slowmoCd > 0) state.slowmoCd -= dt;
+        let smI = 0;
+        if (state.slowmoT >= 0) {
+          state.slowmoT += dt;
+          smI = slowmoIntensity(state.slowmoT);
+          if (state.slowmoT > SLOWMO.inT + SLOWMO.hold + SLOWMO.outT || net.active) {
+            state.slowmoT = -1;
+            smI = 0;
+          }
+          gdt *= 1 - (1 - SLOWMO.scale) * smI;
+        }
+        if (slowmoVignette.__i !== smI) {
+          slowmoVignette.__i = smI;
+          slowmoVignette.style.opacity = smI.toFixed(3);
+          camera.fov = PARK.camFov - SLOWMO.fovKick * smI;
+          camera.updateProjectionMatrix();
         }
         updateGame(gdt);
       } else {
