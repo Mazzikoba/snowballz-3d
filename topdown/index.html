@@ -1277,6 +1277,24 @@
       border: 2px solid var(--tc, #ef4444);
       white-space: nowrap; display: none;
     }
+    /* 멀티: 다른 플레이어가 아슬아슬하게 피했을 때 머리 위 표시 */
+    .dodge-tag {
+      position: absolute; left: 0; top: 0;
+      pointer-events: none; white-space: nowrap;
+    }
+    .dodge-tag span {
+      display: block;
+      font-size: 20px; font-weight: 900; color: #f0f9ff; letter-spacing: 1px;
+      text-shadow: -2px 0 #0369a1, 2px 0 #0369a1, 0 -2px #0369a1, 0 2px #0369a1,
+        -2px -2px #0369a1, 2px -2px #0369a1, -2px 2px #0369a1, 2px 2px #0369a1, 0 4px 0 #0c4a6e;
+      animation: dodgeTagPop 0.95s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    @keyframes dodgeTagPop {
+      0% { opacity: 0; transform: translateY(6px) scale(0.5); }
+      22% { opacity: 1; transform: translateY(-4px) scale(1.18); }
+      70% { opacity: 1; transform: translateY(-10px) scale(1); }
+      100% { opacity: 0; transform: translateY(-20px) scale(0.95); }
+    }
     /* 경기 종료 MVP */
     .mvp-box { display: flex; align-items: center; justify-content: center; gap: 12px; margin: -4px 0; }
     #gameover-modal .score-row { padding-top: 4px; padding-bottom: 4px; }
@@ -2400,6 +2418,10 @@
       hitStop: 0,
       slowmoT: -1,     // 아슬아슬 닷지 슬로우모션 진행 시간(실시간), -1 = 꺼짐
       slowmoCd: 0,
+      dodgeFxT: -1,    // 멀티: 내 화면에서만 나오는 아슬아슬 회피 연출 (게임 속도는 그대로)
+      dodgeFxBall: null,
+      dodgeFxGhostAcc: 0,
+      dodgeTags: [],
       softTarget: null,
       softManualUntil: 0,
       obstacles: [],   // 절대 파괴되지 않는 놀이터 엄폐물
@@ -3474,6 +3496,12 @@
               triggerSprint(ch);
               broadcastFromHost({ type: 'SPRINT_FX', slot: slotIdx });
             }
+          } else if (data.type === 'NEAR_MISS') {
+            const ch = state.characters[slotIdx];
+            if (ch && state.running && ch.frozenTimer <= 0) {
+              showDodgeTag(ch);
+              broadcastFromHost({ type: 'NEAR_MISS_FX', slot: slotIdx });
+            }
           } else if (data.type === 'PING') {
             conn.send({ type: 'PONG', t: data.t });
           }
@@ -3625,6 +3653,9 @@
             const v = state.characters[data.v];
             const a = state.characters[data.a];
             if (v && a && state.running) onHitEvent(v, a, Boolean(data.f), Boolean(data.b), Boolean(data.c), Number(data.s) || 0);
+          } else if (data.type === 'NEAR_MISS_FX') {
+            const ch = state.characters[data.slot];
+            if (ch && data.slot !== net.mySlot) showDodgeTag(ch);
           } else if (data.type === 'PONG') {
             net.pingMs = Math.max(1, Math.round(performance.now() - data.t));
             document.getElementById('ping-badge').textContent = `📶 ${net.pingMs}ms`;
@@ -3755,7 +3786,7 @@
       ballShadowGeo: new THREE.CircleGeometry(0.3, 16).rotateX(-Math.PI / 2),
       ballShadowMat: new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.32, depthWrite: false }),
     };
-    const fxPools = { burst: [], ball: [], foot: [], wave: [], bshadow: [], puff: [], splat: [], ghost: [] };
+    const fxPools = { burst: [], ball: [], foot: [], wave: [], bshadow: [], puff: [], splat: [], ghost: [], bghost: [] };
 
     function getBurstMat(colorHex) {
       let m = FX.burstMats.get(colorHex);
@@ -3791,6 +3822,9 @@
       state.puffs = [];
       state.slowmoT = -1;
       state.slowmoCd = 0;
+      cancelNetDodgeFx(true);
+      (state.dodgeTags || []).forEach((t) => t.el.remove());
+      state.dodgeTags = [];
       state.footprints = [];
       state.soundWaves = [];
     }
@@ -4056,18 +4090,110 @@
       if (d < close && relY > -0.3 && relY < 2.6) sb.nearMe = true;
       if (sb.nearMe && !sb.nearDone && sb.prevD !== undefined && d > sb.prevD + 0.005) {
         sb.nearDone = true;
-        triggerSlowmo();
+        triggerSlowmo(sb);
       }
       sb.prevD = d;
     }
 
-    function triggerSlowmo() {
-      if (net.active || state.slowmoCd > 0 || state.slowmoT >= 0) return;
+    function triggerSlowmo(sb) {
+      if (net.active) return triggerNetDodgeFx(sb);
+      if (state.slowmoCd > 0 || state.slowmoT >= 0) return;
       state.slowmoT = 0;
       state.slowmoCd = 6;
       if (!sfx.playSample('slowmo', 0.85, 1, 0)) sfx.playSlowmo();
       bgm.duck(0.6, 0.6, 0.5);
       vibrate(20);
+    }
+
+    // ── 멀티 전용: 피한 사람 화면에서만 슬로우 "느낌" (실제 게임 속도·호스트 판정은 그대로) ──
+    const DODGE_FX = { inT: 0.06, hold: 0.26, outT: 0.3, fovKick: 5, cd: 5, confirm: 0.2, ghostEvery: 0.03 };
+    let dodgeFxSendTimer = null;
+    function dodgeFxIntensity(t) {
+      if (t < 0) return 0;
+      if (t < DODGE_FX.inT) return t / DODGE_FX.inT;
+      if (t < DODGE_FX.inT + DODGE_FX.hold) return 1;
+      const u = (t - DODGE_FX.inT - DODGE_FX.hold) / DODGE_FX.outT;
+      return u >= 1 ? 0 : 1 - u * u * (3 - 2 * u);
+    }
+    function triggerNetDodgeFx(sb) {
+      if (!state.running || state.slowmoCd > 0 || state.dodgeFxT >= 0) return;
+      state.dodgeFxT = 0;
+      state.slowmoCd = DODGE_FX.cd;
+      state.dodgeFxBall = sb || null;
+      state.dodgeFxGhostAcc = 0;
+      if (!sfx.playSample('slowmo', 0.55, 0.88, 0)) sfx.playSlowmo();
+      bgm.duck(0.45, 0.4, 0.35);
+      vibrate(15);
+      // 지나간 눈덩이 뒤쪽으로 잔상 몇 개
+      if (sb && sb.mesh) {
+        const p = sb.mesh.position;
+        for (let k = 1; k <= 5; k++) {
+          const tt = k * 0.028;
+          spawnBallGhost(p.x - sb.vx * tt, p.y - sb.vy * tt, p.z - sb.vz * tt, sb.isCharged, 0.5 - k * 0.07);
+        }
+      }
+      // 맞지 않은 게 확실해질 때(짧게 기다림) 다른 사람 화면에 "회피!" 표시
+      clearTimeout(dodgeFxSendTimer);
+      dodgeFxSendTimer = setTimeout(() => {
+        dodgeFxSendTimer = null;
+        if (!net.active || !state.running) return;
+        const me = getMyChar();
+        if (!me || me.frozenTimer > 0) return;
+        if (net.isHost) broadcastFromHost({ type: 'NEAR_MISS_FX', slot: net.mySlot });
+        else if (net.hostConn && net.hostConn.open) {
+          try { net.hostConn.send({ type: 'NEAR_MISS' }); } catch (e) {}
+        }
+      }, DODGE_FX.confirm * 1000);
+    }
+    // 호스트 판정상 실제로는 맞았다면: 연출을 바로 접고 "회피!" 전송도 취소
+    function cancelNetDodgeFx(hard) {
+      clearTimeout(dodgeFxSendTimer);
+      dodgeFxSendTimer = null;
+      state.dodgeFxBall = null;
+      if (state.dodgeFxT < 0) return;
+      if (hard) state.dodgeFxT = -1;
+      else state.dodgeFxT = Math.max(state.dodgeFxT, DODGE_FX.inT + DODGE_FX.hold + DODGE_FX.outT * 0.55);
+    }
+    function spawnBallGhost(x, y, z, charged, op) {
+      const mesh = acquireFxMesh('bghost', () => new THREE.Mesh(
+        FX.ballGeo,
+        new THREE.MeshBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.45, depthWrite: false })
+      ));
+      mesh.geometry = charged ? FX.ballGeoCharged : FX.ballGeo;
+      mesh.position.set(x, y, z);
+      mesh.scale.setScalar(1.35);
+      state.puffs = state.puffs || [];
+      state.puffs.push({ mesh, kind: 'bghost', life: 0.26, maxLife: 0.26, op: Math.max(0.12, op) });
+    }
+    // 다른 플레이어 머리 위 "회피!"
+    function showDodgeTag(ch) {
+      if (!ch || !state.running) return;
+      const el = document.createElement('div');
+      el.className = 'dodge-tag';
+      const span = document.createElement('span');
+      span.textContent = '회피!';
+      el.appendChild(span);
+      nametagLayer.appendChild(el);
+      state.dodgeTags.push({ ch, el, life: 0.95 });
+      updateDodgeTags(0);
+    }
+    function updateDodgeTags(dt) {
+      const list = state.dodgeTags;
+      for (let i = list.length - 1; i >= 0; i--) {
+        const t = list[i];
+        t.life -= dt;
+        if (t.life <= 0 || !state.running) {
+          t.el.remove();
+          list.splice(i, 1);
+          continue;
+        }
+        const c = t.ch;
+        _proj.set(c.x, (c.y || 0) + PARK.spriteH + 0.95, c.z).project(camera);
+        const sx = (_proj.x * 0.5 + 0.5) * viewState.logicalW;
+        const sy = (-_proj.y * 0.5 + 0.5) * viewState.logicalH;
+        t.el.style.display = _proj.z > 1 ? 'none' : 'block';
+        t.el.style.transform = `translate(${Math.round(sx)}px, ${Math.round(sy)}px) translate(-50%, -100%) translateY(-22px)`;
+      }
     }
 
     // 실시간 경과(초) → 게임 속도 배율 / 연출 강도
@@ -4383,6 +4509,7 @@
 
       // ── 내가 맞았을 때 ──
       if (victim.isPlayer) {
+        if (net.active) cancelNetDodgeFx(false);
         if (blocked) {
           sfx.playBlock();
           showHitDirection(attacker, victim);
@@ -5621,6 +5748,7 @@
 
               const bonus = human ? PARK.humanHitBonus : 0;
               if (Math.hypot(pos.x - ch.x, pos.z - ch.z) < ch.r + sb.radius + bonus) {
+                if (ch.isPlayer) sb.hitMe = true;
                 handleSnowballHit(sb, ch, null);
                 hit = true;
                 break;
@@ -5634,11 +5762,20 @@
           }
         }
 
-        if (!net.active) {
-          if (!hit) checkNearMiss(sb);
-          else if (sb.nearMe && !sb.nearDone && !sb.hitMe) {
-            sb.nearDone = true;
-            triggerSlowmo(); // 바로 옆에 떨어짐 (피함)
+        // 싱글: 실제 슬로우모션 / 멀티: 내 화면에서만 회피 연출
+        if (!hit) checkNearMiss(sb);
+        else if (sb.nearMe && !sb.nearDone && !sb.hitMe) {
+          sb.nearDone = true;
+          triggerSlowmo(sb); // 바로 옆에 떨어짐 (피함)
+        }
+        if (net.active && sb === state.dodgeFxBall) {
+          if (hit) state.dodgeFxBall = null;
+          else {
+            state.dodgeFxGhostAcc += dt;
+            if (state.dodgeFxGhostAcc >= DODGE_FX.ghostEvery) {
+              state.dodgeFxGhostAcc = 0;
+              spawnBallGhost(pos.x, pos.y, pos.z, sb.isCharged, 0.42);
+            }
           }
         }
 
@@ -6574,10 +6711,22 @@
           }
           gdt *= 1 - (1 - SLOWMO.scale) * smI;
         }
+        // 멀티: 화면 연출만 (gdt 는 건드리지 않음)
+        if (state.dodgeFxT >= 0) {
+          state.dodgeFxT += dt;
+          if (state.dodgeFxT > DODGE_FX.inT + DODGE_FX.hold + DODGE_FX.outT || !net.active) {
+            state.dodgeFxT = -1;
+            state.dodgeFxBall = null;
+          } else {
+            const di = dodgeFxIntensity(state.dodgeFxT);
+            smI = Math.max(smI, di);
+          }
+        }
+        updateDodgeTags(dt);
         if (slowmoVignette.__i !== smI) {
           slowmoVignette.__i = smI;
           slowmoVignette.style.opacity = smI.toFixed(3);
-          camera.fov = PARK.camFov - SLOWMO.fovKick * smI;
+          camera.fov = PARK.camFov - (state.dodgeFxT >= 0 ? DODGE_FX.fovKick : SLOWMO.fovKick) * smI;
           camera.updateProjectionMatrix();
         }
         updateGame(gdt);
